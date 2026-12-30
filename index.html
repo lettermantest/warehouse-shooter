@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WAREHOUSE SHOOTER</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b0d0e;
+      color: #d7e6cf;
+      font-family: "Courier New", Consolas, monospace;
+    }
+    #game {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    /* Subtle PS2 CRT scanlines */
+    #scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 0, 0, 0.12) 3px
+      );
+      z-index: 2;
+    }
+    #damage-flash {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: rgba(190, 20, 20, 0.45);
+      opacity: 0;
+      transition: opacity 0.08s linear;
+      z-index: 3;
+    }
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      display: none;
+    }
+    .hud-box {
+      position: absolute;
+      background: rgba(10, 14, 12, 0.72);
+      border: 2px solid #45594b;
+      padding: 8px 12px;
+      text-shadow: 2px 2px 0 #000;
+      letter-spacing: 1px;
+    }
+    #hud-top-left { top: 14px; left: 14px; font-size: 14px; line-height: 1.5; }
+    #hud-top-right { top: 14px; right: 14px; font-size: 14px; line-height: 1.5; text-align: right; }
+    #hud-bottom-left { bottom: 16px; left: 16px; min-width: 190px; }
+    #hud-bottom-right { bottom: 16px; right: 16px; text-align: right; min-width: 190px; }
+    #hp-label { font-size: 13px; color: #ff7c7c; margin-bottom: 4px; }
+    #hp-bar-wrap {
+      width: 170px;
+      height: 14px;
+      background: #241010;
+      border: 2px solid #5c3a3a;
+    }
+    #hp-bar {
+      width: 100%;
+      height: 100%;
+      background: #d93838;
+      transition: width 0.08s linear;
+    }
+    #weapon-name { font-size: 13px; color: #ffd966; }
+    #ammo-text { font-size: 26px; font-weight: bold; color: #f2f5eb; }
+    #reload-text { font-size: 12px; color: #ffaa33; min-height: 14px; }
+    #cash-val { color: #54ff8f; font-weight: bold; }
+    #shop-dist-val { color: #70f0ff; }
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 6;
+    }
+    #crosshair::before, #crosshair::after {
+      content: "";
+      position: absolute;
+      background: rgba(235, 255, 225, 0.9);
+      box-shadow: 0 0 2px #000;
+    }
+    #crosshair::before { top: 7px; left: 0; width: 16px; height: 2px; }
+    #crosshair::after { left: 7px; top: 0; width: 2px; height: 16px; }
+    #hitmarker {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 24px;
+      height: 24px;
+      transform: translate(-50%, -50%) rotate(45deg);
+      pointer-events: none;
+      opacity: 0;
+      z-index: 7;
+    }
+    #hitmarker::before, #hitmarker::after {
+      content: "";
+      position: absolute;
+      background: #ff4545;
+    }
+    #hitmarker::before { top: 10px; left: 0; width: 24px; height: 3px; }
+    #hitmarker::after { left: 10px; top: 0; width: 3px; height: 24px; }
+    #shop-prompt {
+      position: fixed;
+      bottom: 108px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 34, 20, 0.9);
+      border: 2px solid #4dff8c;
+      color: #4dff8c;
+      padding: 6px 14px;
+      font-size: 16px;
+      font-weight: bold;
+      display: none;
+      z-index: 8;
+      text-shadow: 2px 2px 0 #000;
+    }
+    #banner {
+      position: fixed;
+      top: 22%;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 28px;
+      font-weight: bold;
+      color: #ffd966;
+      text-shadow: 3px 3px 0 #000;
+      opacity: 0;
+      transition: opacity 0.2s linear;
+      pointer-events: none;
+      z-index: 8;
+      letter-spacing: 3px;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(8, 11, 10, 0.78);
+      z-index: 20;
+    }
+    .panel {
+      width: min(560px, 92vw);
+      background: #141a17;
+      border: 3px solid #5d7863;
+      box-shadow: 8px 8px 0 #000;
+      padding: 26px;
+      text-align: center;
+    }
+    .panel h1 {
+      font-size: 36px;
+      color: #ffd966;
+      letter-spacing: 4px;
+      text-shadow: 3px 3px 0 #000;
+      margin-bottom: 10px;
+    }
+    .panel h2 {
+      font-size: 26px;
+      color: #4dff8c;
+      letter-spacing: 3px;
+      margin-bottom: 10px;
+    }
+    .sub {
+      color: #a9bca3;
+      font-size: 14px;
+      line-height: 1.6;
+      margin-bottom: 18px;
+    }
+    .btn {
+      display: inline-block;
+      background: #2b4a33;
+      color: #e6ffe9;
+      border: 2px solid #54ff8f;
+      padding: 10px 24px;
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: bold;
+      letter-spacing: 2px;
+      cursor: pointer;
+      box-shadow: 4px 4px 0 #000;
+    }
+    .btn:hover { background: #3b6647; }
+    .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #000; }
+    .controls {
+      margin-top: 16px;
+      font-size: 12px;
+      color: #8fa38b;
+      line-height: 1.7;
+    }
+    #shop-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin: 14px 0 18px;
+      text-align: left;
+      max-height: 55vh;
+      overflow-y: auto;
+    }
+    .shop-item {
+      background: #1b241f;
+      border: 2px solid #405747;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .shop-item:hover:not(.disabled) {
+      border-color: #4dff8c;
+      background: #223028;
+    }
+    .shop-item.disabled {
+      opacity: 0.48;
+      cursor: default;
+    }
+    .shop-item-top {
+      display: flex;
+      justify-content: space-between;
+      font-weight: bold;
+      font-size: 13px;
+      color: #eef5e9;
+    }
+    .shop-cost { color: #54ff8f; }
+    .shop-desc { font-size: 11px; color: #9db09a; }
+    #shop-overlay .panel { width: min(720px, 94vw); }
+    #pause-overlay { display: none; }
+    #shop-overlay { display: none; }
+    #gameover-overlay { display: none; }
+    #stats { font-size: 15px; color: #dce8d6; line-height: 1.9; margin: 12px 0 20px; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="scanlines"></div>
+  <div id="damage-flash"></div>
+
+  <div id="hud">
+    <div id="hud-top-left" class="hud-box">
+      <div>WAVE: <span id="wave-val">1</span></div>
+      <div>KILLS: <span id="kills-val">0</span></div>
+      <div>CASH: <span id="cash-val">$0</span></div>
+    </div>
+    <div id="hud-top-right" class="hud-box">
+      <div>DIST: <span id="dist-val">0</span> FT</div>
+      <div>SHOP: <span id="shop-dist-val">100</span> FT</div>
+      <div>FOES: <span id="foes-val">0</span></div>
+    </div>
+    <div id="hud-bottom-left" class="hud-box">
+      <div id="hp-label">HP <span id="hp-val">100</span> / <span id="hp-max-val">100</span></div>
+      <div id="hp-bar-wrap"><div id="hp-bar"></div></div>
+    </div>
+    <div id="hud-bottom-right" class="hud-box">
+      <div id="weapon-name">M92 PISTOL</div>
+      <div id="ammo-text">12 / 96</div>
+      <div id="reload-text"></div>
+    </div>
+    <div id="crosshair"></div>
+    <div id="hitmarker"></div>
+    <div id="shop-prompt">PRESS [E] TO OPEN SHOP</div>
+    <div id="banner"></div>
+  </div>
+
+  <div id="title-overlay" class="overlay">
+    <div class="panel">
+      <h1>WAREHOUSE SHOOTER</h1>
+      <div class="sub">
+        INFINITE WAREHOUSE · ENDLESS WAVES · SHOP EVERY 100 FT<br />
+        PS2 LOW-RES 3D PIXEL FPS
+      </div>
+      <button id="start-btn" class="btn">ENTER WAREHOUSE</button>
+      <div class="controls">
+        WASD MOVE · MOUSE LOOK · LMB FIRE · R RELOAD<br />
+        SHIFT SPRINT · SPACE JUMP · 1/2/3 GUNS · E SHOP · ESC PAUSE
+      </div>
+    </div>
+  </div>
+
+  <div id="pause-overlay" class="overlay">
+    <div class="panel">
+      <h2>PAUSED</h2>
+      <div class="sub">CLICK RESUME TO LOCK MOUSE</div>
+      <button id="resume-btn" class="btn">RESUME</button>
+      <div style="margin-top: 12px;">
+        <button id="restart-pause-btn" class="btn" style="border-color:#ffd966;background:#3a351e;">RESTART</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="shop-overlay" class="overlay">
+    <div class="panel">
+      <h2>SUPPLY SHOP</h2>
+      <div class="sub">CASH: <span id="shop-cash" style="color:#54ff8f;font-weight:bold;">$0</span> · HP: <span id="shop-hp" style="color:#ff7c7c;font-weight:bold;">100/100</span></div>
+      <div id="shop-grid"></div>
+      <button id="shop-close-btn" class="btn">BACK TO FIGHT [E / ESC]</button>
+    </div>
+  </div>
+
+  <div id="gameover-overlay" class="overlay">
+    <div class="panel">
+      <h1 style="color:#ff4c4c;">YOU DIED</h1>
+      <div id="stats"></div>
+      <button id="restart-btn" class="btn">RUN IT BACK</button>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
