@@ -4,15 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WAREHOUSE SHOOTER</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Rubik:ital,wght@0,500;0,700;0,900;1,900&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     html, body {
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #1d3545;
-      color: #f4fbff;
-      font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+      background: #4db8e8;
+      color: #ffffff;
+      font-family: "Rubik", "Fredoka", "Trebuchet MS", system-ui, sans-serif;
     }
     #game {
       position: fixed;
@@ -20,14 +23,12 @@
       width: 100vw;
       height: 100vh;
       display: block;
-      image-rendering: auto;
     }
-    /* Subtle radial blood vignette when hit */
     #scanlines {
       position: fixed;
       inset: 0;
       pointer-events: none;
-      background: radial-gradient(circle at center, rgba(160, 0, 0, 0) 58%, rgba(120, 0, 0, 0.14) 100%);
+      background: radial-gradient(circle at center, rgba(0, 0, 0, 0) 64%, rgba(16, 48, 72, 0.16) 100%);
       z-index: 2;
     }
     #damage-flash {
@@ -35,15 +36,151 @@
       inset: 0;
       pointer-events: none;
       background:
-        radial-gradient(circle at 18% 22%, rgba(185, 10, 10, 0.72) 0%, rgba(120, 0, 0, 0) 24%),
-        radial-gradient(circle at 82% 28%, rgba(175, 8, 8, 0.68) 0%, rgba(120, 0, 0, 0) 22%),
-        radial-gradient(circle at 26% 80%, rgba(165, 5, 5, 0.7) 0%, rgba(120, 0, 0, 0) 25%),
-        radial-gradient(circle at 76% 76%, rgba(190, 10, 10, 0.75) 0%, rgba(120, 0, 0, 0) 26%),
-        radial-gradient(circle at center, rgba(180, 0, 0, 0.08) 40%, rgba(165, 0, 0, 0.65) 100%);
+        radial-gradient(circle at 18% 22%, rgba(215, 10, 20, 0.78) 0%, rgba(120, 0, 0, 0) 24%),
+        radial-gradient(circle at 82% 28%, rgba(205, 8, 18, 0.72) 0%, rgba(120, 0, 0, 0) 22%),
+        radial-gradient(circle at 26% 80%, rgba(195, 5, 12, 0.74) 0%, rgba(120, 0, 0, 0) 25%),
+        radial-gradient(circle at 76% 76%, rgba(220, 10, 18, 0.78) 0%, rgba(120, 0, 0, 0) 26%),
+        radial-gradient(circle at center, rgba(200, 0, 0, 0.08) 40%, rgba(180, 0, 0, 0.62) 100%);
       opacity: 0;
       transition: opacity 0.1s linear;
       z-index: 3;
     }
+
+    /* === FORTNITE-STYLE LOBBY OVERLAY === */
+    #title-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      justify-content: space-between;
+      align-items: stretch;
+      padding: 32px 42px;
+      pointer-events: none;
+      background: linear-gradient(90deg, rgba(12, 46, 74, 0.62) 0%, rgba(12, 46, 74, 0.08) 46%, rgba(12, 46, 74, 0.56) 100%);
+    }
+    .lobby-left {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      max-width: 390px;
+      pointer-events: auto;
+    }
+    .game-logo {
+      font-family: "Fredoka", "Rubik", sans-serif;
+      font-style: italic;
+      font-weight: 900;
+      font-size: 52px;
+      line-height: 0.96;
+      letter-spacing: 1px;
+      color: #ffe12e;
+      text-shadow: 0 5px 0 #d96b00, 0 12px 24px rgba(0, 0, 0, 0.45);
+      transform: skewX(-6deg);
+    }
+    .logo-sub {
+      margin-top: 12px;
+      display: inline-block;
+      background: #17d996;
+      color: #06261a;
+      font-weight: 900;
+      font-size: 12px;
+      letter-spacing: 1.5px;
+      padding: 5px 12px;
+      border-radius: 6px;
+      transform: skewX(-8deg);
+      box-shadow: 0 4px 0 #0a7a52;
+    }
+    .lobby-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .btn-play {
+      background: linear-gradient(180deg, #ffe93d 0%, #ffb400 100%);
+      color: #211500;
+      border: 3px solid #ffffff;
+      border-radius: 12px;
+      padding: 16px 56px;
+      font-family: "Rubik", sans-serif;
+      font-style: italic;
+      font-weight: 900;
+      font-size: 28px;
+      letter-spacing: 2px;
+      cursor: pointer;
+      transform: skewX(-8deg);
+      box-shadow: 0 7px 0 #b86c00, 0 14px 28px rgba(0, 0, 0, 0.35);
+      transition: transform 0.08s ease;
+    }
+    .btn-play:hover { filter: brightness(1.07); transform: skewX(-8deg) scale(1.03); }
+    .btn-play:active { transform: skewX(-8deg) translateY(4px); box-shadow: 0 3px 0 #b86c00; }
+
+    .btn-sec {
+      background: rgba(18, 56, 86, 0.88);
+      color: #ffffff;
+      border: 2px solid #59e3ff;
+      border-radius: 10px;
+      padding: 10px 26px;
+      font-family: inherit;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 1.5px;
+      cursor: pointer;
+      transform: skewX(-6deg);
+      box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+    }
+    .btn-sec:hover { background: rgba(34, 92, 134, 0.95); }
+
+    .controls-hint {
+      font-size: 12px;
+      color: #d8f4ff;
+      line-height: 1.7;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    }
+
+    .lobby-right {
+      width: 280px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+      pointer-events: auto;
+    }
+    .panel-tag {
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      color: #7ef2ff;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+    .loadout-card {
+      background: rgba(12, 42, 66, 0.86);
+      border: 2px solid rgba(110, 224, 255, 0.45);
+      border-radius: 12px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.1s ease;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+    }
+    .loadout-card:hover { transform: translateX(-4px); border-color: #ffe12e; }
+    .loadout-card.active {
+      border-color: #ffe12e;
+      background: linear-gradient(135deg, rgba(24, 86, 128, 0.95), rgba(14, 52, 82, 0.95));
+      box-shadow: 0 0 0 2px #ffe12e, 0 8px 20px rgba(0, 0, 0, 0.35);
+    }
+    .loadout-title { font-weight: 900; font-size: 15px; color: #fff; }
+    .loadout-meta { font-size: 12px; color: #b2e2f2; margin-top: 3px; }
+    .tier-badge {
+      display: inline-block;
+      margin-left: 6px;
+      background: #ffe12e;
+      color: #1c1300;
+      font-size: 10px;
+      font-weight: 900;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    /* === IN-GAME HUD === */
     #hud {
       position: fixed;
       inset: 0;
@@ -53,37 +190,39 @@
     }
     .hud-box {
       position: absolute;
-      background: rgba(14, 34, 48, 0.78);
-      border: 2px solid rgba(94, 240, 255, 0.65);
+      background: rgba(12, 42, 66, 0.8);
+      border: 2px solid rgba(94, 240, 255, 0.72);
       border-radius: 12px;
       padding: 10px 16px;
-      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-      letter-spacing: 0.8px;
+      text-shadow: 0 2px 5px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+      letter-spacing: 0.6px;
       font-weight: 700;
     }
     #hud-top-left { top: 14px; left: 14px; font-size: 14px; line-height: 1.5; }
     #hud-top-right { top: 14px; right: 14px; font-size: 14px; line-height: 1.5; text-align: right; }
-    #hud-bottom-left { bottom: 16px; left: 16px; min-width: 190px; }
-    #hud-bottom-right { bottom: 16px; right: 16px; text-align: right; min-width: 190px; }
-    #hp-label { font-size: 13px; color: #ff7c7c; margin-bottom: 4px; }
+    #hud-bottom-left { bottom: 16px; left: 16px; min-width: 196px; }
+    #hud-bottom-right { bottom: 16px; right: 16px; text-align: right; min-width: 196px; }
+    #hp-label { font-size: 13px; color: #ff8c9e; margin-bottom: 5px; }
     #hp-bar-wrap {
-      width: 170px;
+      width: 174px;
       height: 14px;
-      background: #241010;
-      border: 2px solid #5c3a3a;
+      background: rgba(25, 10, 14, 0.8);
+      border: 2px solid #ff7d91;
+      border-radius: 8px;
+      overflow: hidden;
     }
     #hp-bar {
       width: 100%;
       height: 100%;
-      background: #d93838;
+      background: linear-gradient(90deg, #ff3355, #ff7059);
       transition: width 0.08s linear;
     }
-    #weapon-name { font-size: 13px; color: #ffd966; }
-    #ammo-text { font-size: 26px; font-weight: bold; color: #f2f5eb; }
-    #reload-text { font-size: 12px; color: #ffaa33; min-height: 14px; }
-    #cash-val { color: #54ff8f; font-weight: bold; }
-    #shop-dist-val { color: #70f0ff; }
+    #weapon-name { font-size: 13px; color: #ffe12e; }
+    #ammo-text { font-size: 27px; font-weight: 900; color: #ffffff; }
+    #reload-text { font-size: 12px; color: #7ef2ff; min-height: 14px; }
+    #cash-val { color: #ffe12e; font-weight: 900; }
+    #shop-dist-val { color: #54ffba; }
     #crosshair {
       position: fixed;
       top: 50%;
@@ -97,8 +236,8 @@
     #crosshair::before, #crosshair::after {
       content: "";
       position: absolute;
-      background: rgba(235, 255, 225, 0.9);
-      box-shadow: 0 0 2px #000;
+      background: rgba(255, 255, 255, 0.95);
+      box-shadow: 0 0 3px #000;
     }
     #crosshair::before { top: 7px; left: 0; width: 16px; height: 2px; }
     #crosshair::after { left: 7px; top: 0; width: 2px; height: 16px; }
@@ -116,7 +255,7 @@
     #hitmarker::before, #hitmarker::after {
       content: "";
       position: absolute;
-      background: #ff4545;
+      background: #ff3355;
     }
     #hitmarker::before { top: 10px; left: 0; width: 24px; height: 3px; }
     #hitmarker::after { left: 10px; top: 0; width: 3px; height: 24px; }
@@ -125,89 +264,112 @@
       bottom: 108px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(12, 34, 20, 0.9);
-      border: 2px solid #4dff8c;
-      color: #4dff8c;
-      padding: 6px 14px;
+      background: rgba(8, 56, 38, 0.92);
+      border: 2px solid #4dffaa;
+      border-radius: 10px;
+      color: #6bffbe;
+      padding: 8px 18px;
       font-size: 16px;
-      font-weight: bold;
+      font-weight: 900;
       display: none;
       z-index: 8;
-      text-shadow: 2px 2px 0 #000;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
     }
     #banner {
       position: fixed;
-      top: 22%;
+      top: 20%;
       left: 50%;
-      transform: translateX(-50%);
-      font-size: 28px;
-      font-weight: bold;
-      color: #ffd966;
-      text-shadow: 3px 3px 0 #000;
+      transform: translateX(-50%) skewX(-6deg);
+      font-family: "Fredoka", "Rubik", sans-serif;
+      font-size: 38px;
+      font-weight: 900;
+      color: #ffe12e;
+      text-shadow: 0 4px 0 #c76200, 0 8px 20px rgba(0, 0, 0, 0.45);
       opacity: 0;
       transition: opacity 0.2s linear;
       pointer-events: none;
       z-index: 8;
       letter-spacing: 3px;
     }
+
+    /* === MODALS (PAUSE / SHOP / SETTINGS / GAMEOVER) === */
     .overlay {
       position: fixed;
       inset: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: rgba(8, 11, 10, 0.78);
-      z-index: 20;
+      background: rgba(8, 28, 46, 0.65);
+      backdrop-filter: blur(4px);
+      z-index: 25;
     }
     .panel {
-      width: min(560px, 92vw);
-      background: linear-gradient(160deg, #163b4f 0%, #102938 100%);
-      border: 3px solid #48f5c8;
+      width: min(520px, 92vw);
+      background: linear-gradient(160deg, #164463 0%, #0e2e45 100%);
+      border: 3px solid #59e3ff;
       border-radius: 18px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
       padding: 28px;
       text-align: center;
     }
     .panel h1 {
-      font-size: 40px;
-      color: #ffd22e;
-      letter-spacing: 3px;
-      text-shadow: 0 4px 0 #b8620c;
+      font-family: "Fredoka", "Rubik", sans-serif;
+      font-size: 38px;
+      color: #ffe12e;
+      letter-spacing: 2px;
+      text-shadow: 0 4px 0 #b85c00;
       margin-bottom: 10px;
     }
     .panel h2 {
-      font-size: 28px;
-      color: #48ffaa;
+      font-family: "Fredoka", "Rubik", sans-serif;
+      font-size: 30px;
+      color: #54ffba;
       letter-spacing: 2px;
       margin-bottom: 10px;
     }
     .sub {
-      color: #bce4f2;
+      color: #c2e8f7;
       font-size: 14px;
       line-height: 1.6;
       margin-bottom: 18px;
     }
+    .menu-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: center;
+    }
     .btn {
       display: inline-block;
-      background: linear-gradient(180deg, #29e694 0%, #12b574 100%);
-      color: #062116;
+      min-width: 220px;
+      background: linear-gradient(180deg, #2ef09e 0%, #12b875 100%);
+      color: #052417;
       border: none;
       border-radius: 10px;
       padding: 12px 28px;
       font-family: inherit;
       font-size: 16px;
       font-weight: 900;
-      letter-spacing: 1.5px;
+      letter-spacing: 1.4px;
       cursor: pointer;
-      box-shadow: 0 5px 0 #0a6b44;
+      box-shadow: 0 4px 0 #0a7046;
     }
     .btn:hover { filter: brightness(1.08); }
-    .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #0a6b44; }
-    .controls {
-      margin-top: 16px;
-      font-size: 12px;
-      color: #8fa38b;
-      line-height: 1.7;
+    .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #0a7046; }
+    .btn-warn {
+      background: linear-gradient(180deg, #ffe138 0%, #f5a600 100%);
+      color: #241600;
+      box-shadow: 0 4px 0 #a36700;
+    }
+    .btn-alt {
+      background: linear-gradient(180deg, #54d9ff 0%, #1fa2d4 100%);
+      color: #041d29;
+      box-shadow: 0 4px 0 #0c6285;
+    }
+    .btn-danger {
+      background: linear-gradient(180deg, #ff5972 0%, #d92647 100%);
+      color: #ffffff;
+      box-shadow: 0 4px 0 #8a142a;
     }
     #shop-grid {
       display: grid;
@@ -219,36 +381,43 @@
       overflow-y: auto;
     }
     .shop-item {
-      background: #1b241f;
-      border: 2px solid #405747;
-      padding: 10px;
+      background: rgba(10, 34, 52, 0.9);
+      border: 2px solid #3c86ab;
+      border-radius: 10px;
+      padding: 11px;
       display: flex;
       flex-direction: column;
       gap: 4px;
       cursor: pointer;
     }
     .shop-item:hover:not(.disabled) {
-      border-color: #4dff8c;
-      background: #223028;
+      border-color: #ffe12e;
+      background: rgba(20, 62, 92, 0.95);
     }
-    .shop-item.disabled {
-      opacity: 0.48;
-      cursor: default;
-    }
+    .shop-item.disabled { opacity: 0.48; cursor: default; }
     .shop-item-top {
       display: flex;
       justify-content: space-between;
-      font-weight: bold;
+      font-weight: 800;
       font-size: 13px;
-      color: #eef5e9;
+      color: #ffffff;
     }
-    .shop-cost { color: #54ff8f; }
-    .shop-desc { font-size: 11px; color: #9db09a; }
-    #shop-overlay .panel { width: min(720px, 94vw); }
-    #pause-overlay { display: none; }
-    #shop-overlay { display: none; }
-    #gameover-overlay { display: none; }
-    #stats { font-size: 15px; color: #dce8d6; line-height: 1.9; margin: 12px 0 20px; }
+    .shop-cost { color: #ffe12e; }
+    .shop-desc { font-size: 11px; color: #b5e0f0; }
+    #shop-overlay .panel { width: min(760px, 94vw); }
+    .setting-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 12px 0;
+      font-weight: 700;
+      font-size: 14px;
+      text-align: left;
+      gap: 12px;
+    }
+    .setting-row input[type="range"] { width: 55%; accent-color: #ffe12e; }
+    #pause-overlay, #shop-overlay, #settings-overlay, #gameover-overlay { display: none; }
+    #stats { font-size: 15px; color: #e6f6ff; line-height: 1.9; margin: 12px 0 20px; }
   </style>
 </head>
 <body>
@@ -260,11 +429,11 @@
     <div id="hud-top-left" class="hud-box">
       <div>WAVE: <span id="wave-val">1</span></div>
       <div>KILLS: <span id="kills-val">0</span></div>
-      <div>CASH: <span id="cash-val">$0</span></div>
+      <div>COINS: <span id="cash-val">$0</span></div>
     </div>
     <div id="hud-top-right" class="hud-box">
       <div>DIST: <span id="dist-val">0</span> FT</div>
-      <div>SHOP: <span id="shop-dist-val">100</span> FT</div>
+      <div>SHOP: <span id="shop-dist-val">96</span> FT</div>
       <div>FOES: <span id="foes-val">0</span></div>
     </div>
     <div id="hud-bottom-left" class="hud-box">
@@ -278,50 +447,89 @@
     </div>
     <div id="crosshair"></div>
     <div id="hitmarker"></div>
-    <div id="shop-prompt">PRESS [E] TO OPEN SHOP</div>
+    <div id="shop-prompt">PRESS [E] TO TALK TO MERCHANT</div>
     <div id="banner"></div>
   </div>
 
-  <div id="title-overlay" class="overlay">
-    <div class="panel">
-      <h1>WAREHOUSE SHOOTER</h1>
-      <div class="sub">
-        INFINITE WAREHOUSE · ENDLESS WAVES · SHOP EVERY 100 FT<br />
-        HIGH-FOV FISHEYE 3D FPS
+  <!-- FORTNITE-STYLE MAIN MENU / 3D LOBBY -->
+  <div id="title-overlay">
+    <div class="lobby-left">
+      <div>
+        <div class="game-logo">WAREHOUSE<br />SHOOTER</div>
+        <div class="logo-sub">SUNLIT INFINITE EDITION</div>
       </div>
-      <button id="start-btn" class="btn">ENTER WAREHOUSE</button>
-      <div class="controls">
+      <div class="lobby-actions">
+        <button id="start-btn" class="btn-play">PLAY</button>
+        <button id="menu-settings-btn" class="btn-sec">SETTINGS</button>
+      </div>
+      <div class="controls-hint">
         WASD MOVE · MOUSE LOOK · LMB FIRE · RMB AIM · R RELOAD<br />
-        SHIFT SPRINT · SPACE JUMP · 1/2/3 GUNS · E SHOP · ESC PAUSE
+        SHIFT SPRINT · SPACE JUMP · 1/2/3 GUNS · E MERCHANT · ESC PAUSE
       </div>
+    </div>
+    <div class="lobby-right">
+      <div class="panel-tag">LOADOUT</div>
+      <div id="loadout-list"></div>
     </div>
   </div>
 
   <div id="pause-overlay" class="overlay">
     <div class="panel">
       <h2>PAUSED</h2>
-      <div class="sub">CLICK RESUME TO LOCK MOUSE</div>
-      <button id="resume-btn" class="btn">RESUME</button>
-      <div style="margin-top: 12px;">
-        <button id="restart-pause-btn" class="btn" style="border-color:#ffd966;background:#3a351e;">RESTART</button>
+      <div class="sub">READY TO JUMP BACK IN?</div>
+      <div class="menu-stack">
+        <button id="resume-btn" class="btn">RESUME</button>
+        <button id="pause-settings-btn" class="btn btn-alt">SETTINGS</button>
+        <button id="restart-pause-btn" class="btn btn-warn">RESTART</button>
+        <button id="pause-menu-btn" class="btn btn-danger">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings-overlay" class="overlay">
+    <div class="panel">
+      <h2>SETTINGS</h2>
+      <div class="setting-row">
+        <label for="opt-fov">FIELD OF VIEW (<span id="opt-fov-val">98</span>°)</label>
+        <input id="opt-fov" type="range" min="70" max="125" step="1" value="98" />
+      </div>
+      <div class="setting-row">
+        <label for="opt-fisheye">FISHEYE LENS (<span id="opt-fisheye-val">0.26</span>)</label>
+        <input id="opt-fisheye" type="range" min="0" max="0.5" step="0.02" value="0.26" />
+      </div>
+      <div class="setting-row">
+        <label for="opt-sens">MOUSE SENS (<span id="opt-sens-val">1.0</span>x)</label>
+        <input id="opt-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+      </div>
+      <div class="setting-row">
+        <label for="opt-vol">VOLUME (<span id="opt-vol-val">100</span>%)</label>
+        <input id="opt-vol" type="range" min="0" max="100" step="5" value="100" />
+      </div>
+      <div class="menu-stack" style="margin-top: 20px;">
+        <button id="settings-close-btn" class="btn">DONE</button>
       </div>
     </div>
   </div>
 
   <div id="shop-overlay" class="overlay">
     <div class="panel">
-      <h2>SUPPLY SHOP</h2>
-      <div class="sub">CASH: <span id="shop-cash" style="color:#54ff8f;font-weight:bold;">$0</span> · HP: <span id="shop-hp" style="color:#ff7c7c;font-weight:bold;">100/100</span></div>
+      <h2>MERCHANT SHOP</h2>
+      <div class="sub">COINS: <span id="shop-cash" style="color:#ffe12e;font-weight:900;">$0</span> · KILLS: <span id="shop-kills" style="color:#7ef2ff;font-weight:900;">0</span> · HP: <span id="shop-hp" style="color:#ff8c9e;font-weight:900;">100/100</span></div>
       <div id="shop-grid"></div>
-      <button id="shop-close-btn" class="btn">BACK TO FIGHT [E / ESC]</button>
+      <div class="menu-stack">
+        <button id="shop-close-btn" class="btn">BACK TO FIGHT [E / ESC]</button>
+      </div>
     </div>
   </div>
 
   <div id="gameover-overlay" class="overlay">
     <div class="panel">
-      <h1 style="color:#ff4c4c;">YOU DIED</h1>
+      <h1 style="color:#ff5972;text-shadow:0 4px 0 #8a142a;">ELIMINATED</h1>
       <div id="stats"></div>
-      <button id="restart-btn" class="btn">RUN IT BACK</button>
+      <div class="menu-stack">
+        <button id="restart-btn" class="btn btn-warn">PLAY AGAIN</button>
+        <button id="gameover-menu-btn" class="btn btn-alt">MAIN MENU</button>
+      </div>
     </div>
   </div>
 

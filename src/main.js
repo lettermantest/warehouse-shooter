@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { createTextures } from './textures.js';
 import { SoundFX } from './audio.js';
-import { WarehouseWorld, HALF_WIDTH } from './world.js';
+import { WarehouseWorld, CHUNK_SIZE } from './world.js';
 import { EntityManager, pickEnemyType } from './entities.js';
+import { createPlayerModel } from './playerModel.js';
 import {
   WEAPON_DEFS,
   createWeaponState,
@@ -11,9 +12,14 @@ import {
   getShopItems,
 } from './weapons.js';
 
-// Full native resolution smooth rendering (no pixelation)
-const BASE_FOV = 98;
-const SPRINT_FOV = 110;
+// Persistent user settings
+const settings = Object.assign(
+  { fov: 98, fisheye: 0.26, sens: 1.0, volume: 100 },
+  JSON.parse(localStorage.getItem('wh_settings') || '{}')
+);
+function saveSettings() {
+  localStorage.setItem('wh_settings', JSON.stringify(settings));
+}
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({
@@ -36,9 +42,8 @@ renderer.setPixelRatio(rtSize.dpr);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.38;
+renderer.toneMappingExposure = 1.48;
 
-// Smooth full-res offscreen target for fisheye lens pass
 const renderTarget = new THREE.WebGLRenderTarget(rtSize.w, rtSize.h, {
   minFilter: THREE.LinearFilter,
   magFilter: THREE.LinearFilter,
@@ -51,7 +56,7 @@ const postMat = new THREE.ShaderMaterial({
   uniforms: {
     tDiffuse: { value: renderTarget.texture },
     uTime: { value: 0 },
-    uDistort: { value: 0.28 },
+    uDistort: { value: settings.fisheye },
     uHurt: { value: 0 },
   },
   vertexShader: `
@@ -78,31 +83,25 @@ const postMat = new THREE.ShaderMaterial({
     void main() {
       vec2 uv = fisheye(vUv, uDistort);
       if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        gl_FragColor = vec4(0.06, 0.07, 0.09, 1.0);
+        gl_FragColor = vec4(0.18, 0.42, 0.58, 1.0);
         return;
       }
 
-      // Subtle edge chromatic aberration for fisheye lens feel
       vec2 centerVec = uv - 0.5;
       float edge = dot(centerVec, centerVec);
-      vec2 ca = centerVec * edge * 0.014;
+      vec2 ca = centerVec * edge * 0.012;
       float r = texture2D(tDiffuse, uv + ca).r;
       float g = texture2D(tDiffuse, uv).g;
       float b = texture2D(tDiffuse, uv - ca).b;
       vec3 col = vec3(r, g, b);
 
-      // Vibrant playful contrast & saturation boost
+      // Vibrant sunlit saturation & brightness
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(luma), col, 1.38);
+      col = mix(vec3(luma), col, 1.32);
       col = pow(max(col, 0.0), vec3(0.9));
 
-      // Very light lens edge darkening
-      float vig = smoothstep(1.12, 0.42, edge * 1.35);
-      col *= mix(0.84, 1.0, vig);
-
       // Hurt crimson pulse
-      col = mix(col, vec3(0.92, 0.06, 0.06), uHurt * 0.48);
-
+      col = mix(col, vec3(0.95, 0.08, 0.08), uHurt * 0.46);
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -110,45 +109,81 @@ const postMat = new THREE.ShaderMaterial({
 const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
 postScene.add(postQuad);
 
+// === MAIN GAMEPLAY SCENE ===
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x3a6f8c);
-scene.fog = new THREE.FogExp2(0x46809e, 0.0026);
+scene.background = new THREE.Color(0x6ad0ff); // bright sunny azure sky above skylights!
+scene.fog = new THREE.FogExp2(0x7ec9e8, 0.0022);
 
-const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.12, 420);
+const camera = new THREE.PerspectiveCamera(
+  settings.fov,
+  window.innerWidth / window.innerHeight,
+  0.12,
+  420
+);
 scene.add(camera);
 
-window.addEventListener('resize', () => {
-  rtSize = getRenderSize();
-  renderer.setPixelRatio(rtSize.dpr);
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
-  renderTarget.setSize(rtSize.w, rtSize.h);
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-});
-
-// Bright, sunny, playful warehouse lighting
-const hemi = new THREE.HemisphereLight(0xf7fdff, 0x7a967a, 1.85);
+// Bright skylight + warm directional sunlight!
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8cb89a, 1.9);
 scene.add(hemi);
-const amb = new THREE.AmbientLight(0x6c8799, 0.85);
+const amb = new THREE.AmbientLight(0xb2d8f0, 0.85);
 scene.add(amb);
+const sun = new THREE.DirectionalLight(0xfff6d1, 2.2);
+sun.position.set(45, 95, 35);
+scene.add(sun);
 
-// Floating glowing pollen/spore motes for depth & playful atmosphere
-const dustCount = 320;
+// === FORTNITE-STYLE 3D LOBBY SCENE ===
+const lobbyScene = new THREE.Scene();
+lobbyScene.background = new THREE.Color(0x3ba8e0);
+lobbyScene.fog = new THREE.FogExp2(0x4fc0f2, 0.014);
+const lobbyCam = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
+lobbyCam.position.set(0, 4.4, 12.2);
+lobbyCam.lookAt(0, 3.2, 0);
+
+const lHemi = new THREE.HemisphereLight(0xffffff, 0x5ca8d1, 2.1);
+const lKey = new THREE.DirectionalLight(0xfff7dc, 2.6);
+lKey.position.set(8, 16, 12);
+const lRim = new THREE.DirectionalLight(0x38ffbe, 1.5);
+lRim.position.set(-10, 6, -10);
+lobbyScene.add(lHemi, lKey, lRim);
+
+// Glowing lobby pedestal
+const pedBase = new THREE.Mesh(
+  new THREE.CylinderGeometry(3.4, 4.0, 0.7, 24),
+  new THREE.MeshStandardMaterial({ color: 0x164a6e, roughness: 0.4, metalness: 0.4 })
+);
+pedBase.position.y = -0.35;
+const pedGlow = new THREE.Mesh(
+  new THREE.TorusGeometry(3.55, 0.12, 8, 36),
+  new THREE.MeshBasicMaterial({ color: 0xffe12e })
+);
+pedGlow.rotation.x = Math.PI / 2;
+pedGlow.position.y = 0.02;
+const lobbyFloor = new THREE.Mesh(
+  new THREE.CircleGeometry(65, 32),
+  new THREE.MeshLambertMaterial({ color: 0x2f87b8 })
+);
+lobbyFloor.rotation.x = -Math.PI / 2;
+lobbyFloor.position.y = -0.7;
+lobbyScene.add(pedBase, pedGlow, lobbyFloor);
+
+const lobbyPlayer = createPlayerModel();
+lobbyPlayer.root.rotation.y = 0.25;
+lobbyScene.add(lobbyPlayer.root);
+
+// Floating pollen/sunlight motes in gameplay scene
+const dustCount = 300;
 const dustGeo = new THREE.BufferGeometry();
 const dustPos = new Float32Array(dustCount * 3);
 for (let i = 0; i < dustCount; i++) {
-  dustPos[i * 3] = (Math.random() - 0.5) * 90;
-  dustPos[i * 3 + 1] = Math.random() * 42 + 1;
-  dustPos[i * 3 + 2] = (Math.random() - 0.5) * 140;
+  dustPos[i * 3] = (Math.random() - 0.5) * 120;
+  dustPos[i * 3 + 1] = Math.random() * 48 + 1;
+  dustPos[i * 3 + 2] = (Math.random() - 0.5) * 120;
 }
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-const dustMat = new THREE.PointsMaterial({
-  color: 0xd9ff8c,
-  size: 0.42,
-  transparent: true,
-  opacity: 0.6,
-});
-const dust = new THREE.Points(dustGeo, dustMat);
+const dust = new THREE.Points(
+  dustGeo,
+  new THREE.PointsMaterial({ color: 0xfff8b5, size: 0.45, transparent: true, opacity: 0.65 })
+);
 scene.add(dust);
 
 const textures = createTextures();
@@ -157,8 +192,19 @@ const world = new WarehouseWorld(scene, textures);
 const entities = new EntityManager(scene, textures.blood);
 const viewmodel = buildViewmodel();
 camera.add(viewmodel.root);
-
 const raycaster = new THREE.Raycaster();
+
+window.addEventListener('resize', () => {
+  rtSize = getRenderSize();
+  renderer.setPixelRatio(rtSize.dpr);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderTarget.setSize(rtSize.w, rtSize.h);
+  const asp = window.innerWidth / window.innerHeight;
+  camera.aspect = asp;
+  camera.updateProjectionMatrix();
+  lobbyCam.aspect = asp;
+  lobbyCam.updateProjectionMatrix();
+});
 
 // DOM refs
 const ui = {
@@ -166,7 +212,9 @@ const ui = {
   title: document.getElementById('title-overlay'),
   pause: document.getElementById('pause-overlay'),
   shop: document.getElementById('shop-overlay'),
+  settings: document.getElementById('settings-overlay'),
   gameover: document.getElementById('gameover-overlay'),
+  loadoutList: document.getElementById('loadout-list'),
   wave: document.getElementById('wave-val'),
   kills: document.getElementById('kills-val'),
   cash: document.getElementById('cash-val'),
@@ -185,12 +233,58 @@ const ui = {
   dmgFlash: document.getElementById('damage-flash'),
   shopGrid: document.getElementById('shop-grid'),
   shopCash: document.getElementById('shop-cash'),
+  shopKills: document.getElementById('shop-kills'),
   shopHp: document.getElementById('shop-hp'),
   stats: document.getElementById('stats'),
+  optFov: document.getElementById('opt-fov'),
+  optFovVal: document.getElementById('opt-fov-val'),
+  optFisheye: document.getElementById('opt-fisheye'),
+  optFisheyeVal: document.getElementById('opt-fisheye-val'),
+  optSens: document.getElementById('opt-sens'),
+  optSensVal: document.getElementById('opt-sens-val'),
+  optVol: document.getElementById('opt-vol'),
+  optVolVal: document.getElementById('opt-vol-val'),
 };
 
+function syncSettingsUI() {
+  ui.optFov.value = settings.fov;
+  ui.optFovVal.textContent = settings.fov;
+  ui.optFisheye.value = settings.fisheye;
+  ui.optFisheyeVal.textContent = settings.fisheye.toFixed(2);
+  ui.optSens.value = settings.sens;
+  ui.optSensVal.textContent = settings.sens.toFixed(1);
+  ui.optVol.value = settings.volume;
+  ui.optVolVal.textContent = settings.volume;
+  postMat.uniforms.uDistort.value = settings.fisheye;
+  if (sfx.master) sfx.master.gain.value = (settings.volume / 100) * 0.36;
+}
+syncSettingsUI();
+
+ui.optFov.addEventListener('input', () => {
+  settings.fov = Number(ui.optFov.value);
+  saveSettings();
+  syncSettingsUI();
+});
+ui.optFisheye.addEventListener('input', () => {
+  settings.fisheye = Number(ui.optFisheye.value);
+  saveSettings();
+  syncSettingsUI();
+});
+ui.optSens.addEventListener('input', () => {
+  settings.sens = Number(ui.optSens.value);
+  saveSettings();
+  syncSettingsUI();
+});
+ui.optVol.addEventListener('input', () => {
+  settings.volume = Number(ui.optVol.value);
+  saveSettings();
+  syncSettingsUI();
+});
+
 // Game state
-let mode = 'title'; // title | playing | paused | shop | gameover
+let mode = 'title'; // title | playing | paused | shop | settings | gameover
+let settingsReturnMode = 'title';
+let selectedLobbyWeapon = 'pistol';
 let player = {
   pos: new THREE.Vector3(0, 4.9, 6),
   vy: 0,
@@ -219,6 +313,28 @@ let dmgFlashTimer = 0;
 let nearShop = false;
 let mouseDown = false;
 const keys = new Set();
+
+function renderLobbyLoadout() {
+  ui.loadoutList.innerHTML = '';
+  for (const id of ['pistol', 'smg', 'shotgun']) {
+    const def = WEAPON_DEFS[id];
+    const card = document.createElement('div');
+    card.className = 'loadout-card' + (selectedLobbyWeapon === id ? ' active' : '');
+    const hint = id === 'pistol' ? 'STARTER · ACCURATE' : id === 'smg' ? 'FAST AUTO · $180 SHOP' : '6 PELLETS · $280 SHOP';
+    card.innerHTML = `
+      <div class="loadout-title">${def.name}<span class="tier-badge">${id === selectedLobbyWeapon ? 'PREVIEW' : 'SELECT'}</span></div>
+      <div class="loadout-meta">${hint}</div>
+    `;
+    card.addEventListener('click', () => {
+      selectedLobbyWeapon = id;
+      lobbyPlayer.setWeapon(id, id === 'pistol' ? 1 : id === 'smg' ? 2 : 3);
+      sfx.unlock();
+      sfx.switchWeapon();
+      renderLobbyLoadout();
+    });
+    ui.loadoutList.appendChild(card);
+  }
+}
 
 function showBanner(text, dur = 1.8) {
   ui.banner.textContent = text;
@@ -258,9 +374,10 @@ function resetGame() {
 
   entities.clear();
   world.reset();
+  world.update(player.pos.x, player.pos.z);
 
-  entities.spawnEnemy('shambler', -12, -74, 1);
-  entities.spawnEnemy('shambler', 14, -92, 1);
+  entities.spawnEnemy('shambler', -14, -74, 1);
+  entities.spawnEnemy('shambler', 16, -92, 1);
 
   updateCamera(0);
   updateHUD();
@@ -272,23 +389,22 @@ function setMode(next) {
   ui.title.style.display = next === 'title' ? 'flex' : 'none';
   ui.pause.style.display = next === 'paused' ? 'flex' : 'none';
   ui.shop.style.display = next === 'shop' ? 'flex' : 'none';
+  ui.settings.style.display = next === 'settings' ? 'flex' : 'none';
   ui.gameover.style.display = next === 'gameover' ? 'flex' : 'none';
   ui.hud.style.display = next === 'title' ? 'none' : 'block';
   if (next === 'shop') renderShop();
+  if (next === 'title') renderLobbyLoadout();
 }
 
 function lockPointer() {
   if (canvas.requestPointerLock) {
-    try {
-      canvas.requestPointerLock();
-    } catch {
-      // Ignore rejection
-    }
+    try { canvas.requestPointerLock(); } catch { /* ignore */ }
   }
 }
 
 function startGame() {
   sfx.unlock();
+  syncSettingsUI();
   resetGame();
   setMode('playing');
   lockPointer();
@@ -298,6 +414,18 @@ function resumeGame() {
   sfx.unlock();
   setMode('playing');
   lockPointer();
+}
+
+function goMainMenu() {
+  if (document.pointerLockElement) document.exitPointerLock();
+  mouseDown = false;
+  keys.clear();
+  setMode('title');
+}
+
+function openSettings(fromMode) {
+  settingsReturnMode = fromMode;
+  setMode('settings');
 }
 
 function openShop() {
@@ -312,6 +440,7 @@ function closeShop() {
 
 function renderShop() {
   ui.shopCash.textContent = `$${player.cash}`;
+  ui.shopKills.textContent = player.kills;
   ui.shopHp.textContent = `${player.hp}/${player.maxHp}`;
   ui.shopGrid.innerHTML = '';
 
@@ -332,15 +461,9 @@ function renderShop() {
       </div>
       <div class="shop-desc">${item.desc}</div>
     `;
-    el.addEventListener('mouseenter', () => {
-      if (!disabled) sfx.shopHover();
-    });
+    el.addEventListener('mouseenter', () => { if (!disabled) sfx.shopHover(); });
     el.addEventListener('click', () => {
-      if (disabled) {
-        sfx.shopError();
-        return;
-      }
-      if (player.cash < item.cost) return;
+      if (disabled) { sfx.shopError(); return; }
       player.cash -= item.cost;
       if (item.kind === 'heal') {
         player.hp = Math.min(player.maxHp, player.hp + item.amount);
@@ -360,10 +483,16 @@ function renderShop() {
   }
 }
 
+// Button wiring
 document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('menu-settings-btn').addEventListener('click', () => openSettings('title'));
 document.getElementById('resume-btn').addEventListener('click', resumeGame);
+document.getElementById('pause-settings-btn').addEventListener('click', () => openSettings('paused'));
 document.getElementById('restart-pause-btn').addEventListener('click', startGame);
+document.getElementById('pause-menu-btn').addEventListener('click', goMainMenu);
+document.getElementById('settings-close-btn').addEventListener('click', () => setMode(settingsReturnMode));
 document.getElementById('restart-btn').addEventListener('click', startGame);
+document.getElementById('gameover-menu-btn').addEventListener('click', goMainMenu);
 document.getElementById('shop-close-btn').addEventListener('click', closeShop);
 
 document.addEventListener('pointerlockchange', () => {
@@ -375,7 +504,7 @@ document.addEventListener('pointerlockchange', () => {
 
 document.addEventListener('mousemove', (e) => {
   if (mode !== 'playing') return;
-  const sens = 0.0023;
+  const sens = 0.0022 * settings.sens;
   player.yaw -= e.movementX * sens;
   player.pitch = Math.max(-1.25, Math.min(1.25, player.pitch - e.movementY * sens));
 });
@@ -415,15 +544,13 @@ document.addEventListener('keydown', (e) => {
   if (code === 'Digit3') switchWeapon('shotgun');
   if (code === 'KeyE' && nearShop) openShop();
   if (code === 'Space' && player.onGround) {
-    player.vy = 18.8;
+    player.vy = 20.5;
     player.onGround = false;
     sfx.jump();
   }
 });
 
-document.addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-});
+document.addEventListener('keyup', (e) => keys.delete(e.code));
 
 function switchWeapon(id) {
   if (!weapon.owned[id] || weapon.active === id) return;
@@ -477,8 +604,7 @@ function tryFire() {
   const muzzleWorld = new THREE.Vector3();
   viewmodel.flash.getWorldPosition(muzzleWorld);
 
-  const worldTargets = world.getRayTargets();
-  const allTargets = entities.hitMeshes.concat(worldTargets);
+  const allTargets = entities.hitMeshes.concat(world.getRayTargets());
 
   let hitAny = false;
   let hitSurface = false;
@@ -537,15 +663,8 @@ function tryFire() {
 }
 
 function resolveCollisions(pos, radius) {
-  const cols = world.getCollidersNear(pos.z, 35);
-  const rearZ = world.getRearWallZ();
-
-  // 3 iterative passes so sliding between adjacent boxes never clips through
+  const cols = world.getCollidersNear(pos.z, 35, pos.x);
   for (let pass = 0; pass < 3; pass++) {
-    // Solid outer walls
-    pos.x = Math.max(-HALF_WIDTH + radius + 0.5, Math.min(HALF_WIDTH - radius - 0.5, pos.x));
-    if (pos.z > rearZ - radius - 0.5) pos.z = rearZ - radius - 0.5;
-
     for (const c of cols) {
       const nx = Math.max(c.minX, Math.min(pos.x, c.maxX));
       const nz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
@@ -559,7 +678,6 @@ function resolveCollisions(pos, radius) {
           pos.x += (dx / d) * push;
           pos.z += (dz / d) * push;
         } else {
-          // Inside box center: push out along nearest edge (MTV)
           const left = Math.abs(pos.x - c.minX);
           const right = Math.abs(c.maxX - pos.x);
           const front = Math.abs(pos.z - c.minZ);
@@ -584,10 +702,10 @@ function damagePlayer(amount) {
   if (player.hp <= 0) {
     if (document.pointerLockElement) document.exitPointerLock();
     ui.stats.innerHTML = `
-      WAVE REACHED: <b style="color:#ffd966">${wave}</b><br />
-      DISTANCE: <b style="color:#70f0ff">${player.maxDist} FT</b><br />
-      KILLS: <b style="color:#ff7c7c">${player.kills}</b><br />
-      CASH LEFT: <b style="color:#54ff8f">$${player.cash}</b>
+      WAVE REACHED: <b style="color:#ffe12e">${wave}</b><br />
+      DISTANCE: <b style="color:#7ef2ff">${player.maxDist} FT</b><br />
+      KILLS: <b style="color:#ff8c9e">${player.kills}</b><br />
+      COINS LEFT: <b style="color:#54ffba">$${player.cash}</b>
     `;
     setMode('gameover');
   }
@@ -595,7 +713,12 @@ function damagePlayer(amount) {
 }
 
 function updateCamera(dt, sprint = false) {
-  const targetFov = weapon.aiming && !weapon.reloading ? 62 : sprint ? SPRINT_FOV : BASE_FOV;
+  const baseFov = settings.fov;
+  const targetFov = weapon.aiming && !weapon.reloading
+    ? Math.max(46, baseFov - 34)
+    : sprint
+      ? Math.min(130, baseFov + 10)
+      : baseFov;
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 11);
   camera.updateProjectionMatrix();
 
@@ -604,41 +727,34 @@ function updateCamera(dt, sprint = false) {
   const sy = (Math.random() - 0.5) * player.shake * 0.18;
 
   camera.position.set(player.pos.x + sx, player.pos.y + sy, player.pos.z);
-  const bob = Math.sin(player.bobPhase) * 0.16;
-  camera.position.y += bob;
+  camera.position.y += Math.sin(player.bobPhase) * 0.16;
   camera.rotation.order = 'YXZ';
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch + player.shake * 0.03;
 }
 
 function spawnWaveEnemy() {
-  const maxActive = Math.min(26, 6 + wave * 2);
+  const maxActive = Math.min(28, 7 + wave * 2);
   if (entities.enemies.length >= maxActive) return;
 
   const MIN_DIST_FROM_PLAYER = 56;
   const type = pickEnemyType(wave);
 
   for (let attempt = 0; attempt < 16; attempt++) {
-    // Always spawn downrange ahead of the player so nothing pops on top of you
-    const distAhead = 68 + Math.random() * 95;
-    const z = player.pos.z - distAhead;
-    const x = (Math.random() - 0.5) * (HALF_WIDTH * 1.72);
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 68 + Math.random() * 68;
+    const x = player.pos.x + Math.cos(angle) * dist;
+    const z = player.pos.z + Math.sin(angle) * dist;
 
-    const dPlayer = Math.hypot(x - player.pos.x, z - player.pos.z);
-    if (dPlayer < MIN_DIST_FROM_PLAYER) continue;
+    if (Math.hypot(x - player.pos.x, z - player.pos.z) < MIN_DIST_FROM_PLAYER) continue;
     if (world.isBlocked(x, z, 3.0)) continue;
 
-    // Keep clear of shop safe counters
     const sp = world.getNearestShop({ x, z });
     if (sp && sp.dist < 18) continue;
 
-    // Avoid overlapping existing enemies
     let crowded = false;
     for (const e of entities.enemies) {
-      if (Math.hypot(x - e.pos.x, z - e.pos.z) < 6.5) {
-        crowded = true;
-        break;
-      }
+      if (Math.hypot(x - e.pos.x, z - e.pos.z) < 6.5) { crowded = true; break; }
     }
     if (crowded) continue;
 
@@ -652,7 +768,8 @@ function updateEnemies(dt, time) {
 
   for (let i = entities.enemies.length - 1; i >= 0; i--) {
     const e = entities.enemies[i];
-    if (e.pos.z > world.getRearWallZ() + 18) {
+    const distToPlayer = Math.hypot(player.pos.x - e.pos.x, player.pos.z - e.pos.z);
+    if (distToPlayer > CHUNK_SIZE * 4.2) {
       scene.remove(e.group);
       entities.enemies.splice(i, 1);
       entities.rebuildHitMeshes();
@@ -669,22 +786,18 @@ function updateEnemies(dt, time) {
 
     const toPx = player.pos.x - e.pos.x;
     const toPz = player.pos.z - e.pos.z;
-    const dist = Math.hypot(toPx, toPz) || 0.001;
+    const dist = distToPlayer || 0.001;
     const dirX = toPx / dist;
     const dirZ = toPz / dist;
 
     e.group.rotation.y = Math.atan2(dirX, dirZ);
-    // Keep floating HP bar facing player & pulse glowing aura ring
-    if (e.hpGroup.visible) e.hpGroup.rotation.y = 0;
     if (e.auraGroup) {
-      const pulse = 1 + Math.sin(time * 4.5 + e.phase) * 0.1;
-      e.auraGroup.scale.setScalar(e.auraBaseScale * pulse);
+      e.auraGroup.scale.setScalar(e.auraBaseScale * (1 + Math.sin(time * 4.5 + e.phase) * 0.1));
       e.auraGroup.rotation.y += dt * 1.4;
     }
 
     let moveX = 0;
     let moveZ = 0;
-
     if (e.ranged) {
       if (dist > 28) { moveX = dirX; moveZ = dirZ; }
       else if (dist < 14) { moveX = -dirX * 0.7; moveZ = -dirZ * 0.7; }
@@ -722,7 +835,7 @@ function updateEnemies(dt, time) {
 
     resolveCollisions(e.pos, e.radius);
 
-    // Articulated type-specific animation
+    // Articulated animation
     if (e.attackAnim > 0) e.attackAnim = Math.max(0, e.attackAnim - dt * 3.8);
     const freq = e.type === 'runner' ? 14 : e.type === 'loader' ? 5.2 : 8.5;
     const t = time * freq + e.phase;
@@ -758,11 +871,8 @@ function updateEnemies(dt, time) {
       p.armR.elbow.rotation.x = -0.15;
       p.armL.shoulder.rotation.x = -0.9;
       p.armL.elbow.rotation.x = -0.55;
-      // Visor glow flash before shooting
-      const charge = e.cooldown < 0.45 && e.cooldown > 0;
-      e.matEye.color.setHex(charge ? 0xffffff : e.baseEye);
+      e.matEye.color.setHex(e.cooldown < 0.45 && e.cooldown > 0 ? 0xffffff : e.baseEye);
     } else {
-      // Heavy loader hydraulic stomp
       p.torsoPivot.rotation.y = stride * 0.14;
       p.torsoPivot.rotation.x = 0.1 + Math.abs(stride) * 0.05;
       p.armL.shoulder.rotation.x = -0.35 + stride * 0.4 - e.attackAnim * 1.4;
@@ -771,21 +881,16 @@ function updateEnemies(dt, time) {
       p.armR.elbow.rotation.x = -0.55;
     }
 
-    // Attack logic
     const prevCd = e.cooldown;
     e.cooldown -= dt;
-    if (e.ranged && prevCd >= 0.4 && e.cooldown < 0.4 && dist <= e.attackRange) {
-      sfx.enemyTelegraph();
-    }
+    if (e.ranged && prevCd >= 0.4 && e.cooldown < 0.4 && dist <= e.attackRange) sfx.enemyTelegraph();
     if (e.cooldown <= 0 && dist <= e.attackRange) {
       if (e.ranged) {
         const origin = new THREE.Vector3(e.pos.x, 4.2, e.pos.z);
         const target = player.pos.clone();
-        const shootDir = target.clone().sub(origin).normalize();
-        raycaster.set(origin, shootDir);
+        raycaster.set(origin, target.clone().sub(origin).normalize());
         raycaster.far = dist;
-        const blocked = raycaster.intersectObjects(worldTargets, false).length > 0;
-        if (!blocked) {
+        if (raycaster.intersectObjects(worldTargets, false).length === 0) {
           sfx.enemyShoot();
           e.attackAnim = 1.0;
           const spreadTarget = target.clone();
@@ -811,20 +916,20 @@ function updatePickups(dt) {
   for (let i = entities.pickups.length - 1; i >= 0; i--) {
     const p = entities.pickups[i];
     p.age += dt;
-    p.mesh.rotation.y += dt * 2.8;
-    p.mesh.position.y = 1.25 + Math.sin(p.age * 4) * 0.25;
+    p.mesh.rotation.y += dt * 3.4;
+    p.mesh.position.y = 1.55 + Math.sin(p.age * 4) * 0.25;
 
     const dx = player.pos.x - p.mesh.position.x;
     const dz = player.pos.z - p.mesh.position.z;
     const dist = Math.hypot(dx, dz);
 
-    if (dist < 10) {
-      p.mesh.position.x += (dx / (dist || 1)) * 18 * dt;
-      p.mesh.position.z += (dz / (dist || 1)) * 18 * dt;
+    if (dist < 11) {
+      p.mesh.position.x += (dx / (dist || 1)) * 20 * dt;
+      p.mesh.position.z += (dz / (dist || 1)) * 20 * dt;
     }
 
-    if (dist < 3.2 || p.age > 35) {
-      if (dist < 3.2) {
+    if (dist < 3.4 || p.age > 35) {
+      if (dist < 3.4) {
         if (p.kind === 'cash') player.cash += p.value;
         else if (p.kind === 'med') player.hp = Math.min(player.maxHp, player.hp + p.value);
         else if (p.kind === 'ammo') {
@@ -842,24 +947,21 @@ function updatePickups(dt) {
 }
 
 function updateLights(time) {
-  for (const bay of world.bays.values()) {
-    for (const l of bay.lights) {
-      if (l.isShop) {
-        l.light.intensity = 4.2 + Math.sin(time * 4 + l.flickerSeed) * 0.45;
-      } else {
-        const flick = Math.sin(time * 13 + l.flickerSeed) * Math.sin(time * 3.7 + l.flickerSeed);
-        l.light.intensity = flick > 0.94 ? 1.8 : 3.4;
-      }
+  for (const ch of world.chunks.values()) {
+    for (const l of ch.lights) {
+      l.light.intensity = l.isShop
+        ? 4.4 + Math.sin(time * 3.8 + l.flickerSeed) * 0.4
+        : 3.4;
     }
   }
 }
 
 function updateDust(dt) {
-  dust.position.z = player.pos.z - 35;
+  dust.position.set(player.pos.x, 0, player.pos.z);
   const pos = dust.geometry.attributes.position.array;
   for (let i = 0; i < dustCount; i++) {
-    pos[i * 3 + 1] -= dt * 0.45;
-    if (pos[i * 3 + 1] < 0.8) pos[i * 3 + 1] = 43;
+    pos[i * 3 + 1] -= dt * 0.42;
+    if (pos[i * 3 + 1] < 0.8) pos[i * 3 + 1] = 48;
   }
   dust.geometry.attributes.position.needsUpdate = true;
 }
@@ -870,7 +972,7 @@ function updateHUD() {
   ui.kills.textContent = player.kills;
   ui.cash.textContent = `$${player.cash}`;
   ui.dist.textContent = player.maxDist;
-  ui.shopDist.textContent = world.getNextShopDistance(player.pos.z);
+  ui.shopDist.textContent = world.getNextShopDistance(player.pos.z, player.pos.x);
   ui.foes.textContent = entities.enemies.length;
   ui.hp.textContent = player.hp;
   ui.hpMax.textContent = player.maxHp;
@@ -889,13 +991,21 @@ function loop(now) {
   const time = now * 0.001;
   lastTime = now;
 
+  if (mode === 'title') {
+    lobbyPlayer.animate(time);
+    lobbyPlayer.root.rotation.y = 0.28 + Math.sin(time * 0.45) * 0.28;
+    renderer.setRenderTarget(null);
+    renderer.render(lobbyScene, lobbyCam);
+    return;
+  }
+
   updateLights(time);
   world.updateOrganicAnimations(time);
   updateDust(dt);
 
   if (mode === 'playing') {
     const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const baseSpeed = 20 * (1 + weapon.upgrades.speed * 0.1);
+    const baseSpeed = 21 * (1 + weapon.upgrades.speed * 0.1);
     const speed = sprint ? baseSpeed * 1.42 : baseSpeed;
 
     let fwd = 0;
@@ -925,6 +1035,15 @@ function loop(now) {
       }
     }
 
+    // Jump pads launch player vertically toward sky mezzanines!
+    for (const jp of world.jumpPads) {
+      if (player.onGround && Math.hypot(player.pos.x - jp.x, player.pos.z - jp.z) < jp.radius) {
+        player.vy = 42;
+        player.onGround = false;
+        sfx.jump();
+      }
+    }
+
     const wasAir = !player.onGround;
     player.vy -= 48 * dt;
     player.pos.y += player.vy * dt;
@@ -936,9 +1055,9 @@ function loop(now) {
     }
 
     resolveCollisions(player.pos, player.radius);
-    world.update(player.pos.z);
+    world.update(player.pos.x, player.pos.z);
 
-    const distFt = Math.max(0, Math.floor(-player.pos.z));
+    const distFt = Math.floor(Math.hypot(player.pos.x, player.pos.z - 6));
     if (distFt > player.maxDist) player.maxDist = distFt;
 
     const sp = world.getNearestShop(player.pos);
@@ -967,13 +1086,9 @@ function loop(now) {
     }
     viewmodel.updateAnimations(weapon, player.bobPhase, dt);
 
-    // Low HP heartbeat
     if (player.hp > 0 && player.hp <= player.maxHp * 0.3) {
       player.heartTimer -= dt;
-      if (player.heartTimer <= 0) {
-        sfx.heartbeat();
-        player.heartTimer = 0.9;
-      }
+      if (player.heartTimer <= 0) { sfx.heartbeat(); player.heartTimer = 0.9; }
     }
 
     spawnTimer -= dt;
@@ -1001,15 +1116,8 @@ function loop(now) {
     }
 
     updateHUD();
-  } else if (mode === 'title') {
-    const t = now * 0.0004;
-    camera.fov = BASE_FOV;
-    camera.updateProjectionMatrix();
-    camera.position.set(Math.sin(t) * 14, 15, 6);
-    camera.lookAt(Math.sin(t * 0.7) * 8, 12, -110);
   }
 
-  // Render scene to low-res target, then run fisheye + PS2 dither shader pass
   postMat.uniforms.uTime.value = time;
   postMat.uniforms.uHurt.value = Math.min(1, dmgFlashTimer * 3.5);
   renderer.setRenderTarget(renderTarget);
