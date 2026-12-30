@@ -11,28 +11,37 @@ import {
   getShopItems,
 } from './weapons.js';
 
-// Stylized low-res PS2 internal framebuffer
-const PIXEL_W = 512;
-const PIXEL_H = 288;
+// Full native resolution smooth rendering (no pixelation)
 const BASE_FOV = 98;
 const SPRINT_FOV = 110;
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: false,
+  antialias: true,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(1);
-renderer.setSize(PIXEL_W, PIXEL_H, false);
+
+function getRenderSize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  return {
+    w: Math.max(1, Math.floor(window.innerWidth * dpr)),
+    h: Math.max(1, Math.floor(window.innerHeight * dpr)),
+    dpr,
+  };
+}
+
+let rtSize = getRenderSize();
+renderer.setPixelRatio(rtSize.dpr);
+renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.18;
+renderer.toneMappingExposure = 1.38;
 
-// Offscreen low-res target for fisheye + PS2 dither/grade pass
-const renderTarget = new THREE.WebGLRenderTarget(PIXEL_W, PIXEL_H, {
-  minFilter: THREE.NearestFilter,
-  magFilter: THREE.NearestFilter,
+// Smooth full-res offscreen target for fisheye lens pass
+const renderTarget = new THREE.WebGLRenderTarget(rtSize.w, rtSize.h, {
+  minFilter: THREE.LinearFilter,
+  magFilter: THREE.LinearFilter,
   depthBuffer: true,
 });
 
@@ -41,7 +50,6 @@ const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const postMat = new THREE.ShaderMaterial({
   uniforms: {
     tDiffuse: { value: renderTarget.texture },
-    uRes: { value: new THREE.Vector2(PIXEL_W, PIXEL_H) },
     uTime: { value: 0 },
     uDistort: { value: 0.28 },
     uHurt: { value: 0 },
@@ -55,32 +63,14 @@ const postMat = new THREE.ShaderMaterial({
   `,
   fragmentShader: `
     uniform sampler2D tDiffuse;
-    uniform vec2 uRes;
     uniform float uTime;
     uniform float uDistort;
     uniform float uHurt;
     varying vec2 vUv;
 
-    // 4x4 ordered Bayer threshold
-    float bayer4(vec2 p) {
-      vec2 m = mod(floor(p), 4.0);
-      float x = m.x;
-      float y = m.y;
-      if (y < 0.5) {
-        if (x < 0.5) return 0.0/16.0; if (x < 1.5) return 8.0/16.0; if (x < 2.5) return 2.0/16.0; return 10.0/16.0;
-      } else if (y < 1.5) {
-        if (x < 0.5) return 12.0/16.0; if (x < 1.5) return 4.0/16.0; if (x < 2.5) return 14.0/16.0; return 6.0/16.0;
-      } else if (y < 2.5) {
-        if (x < 0.5) return 3.0/16.0; if (x < 1.5) return 11.0/16.0; if (x < 2.5) return 1.0/16.0; return 9.0/16.0;
-      } else {
-        if (x < 0.5) return 15.0/16.0; if (x < 1.5) return 7.0/16.0; if (x < 2.5) return 13.0/16.0; return 5.0/16.0;
-      }
-    }
-
     vec2 fisheye(vec2 uv, float k) {
       vec2 p = uv * 2.0 - 1.0;
       float r2 = dot(p, p);
-      // Slight zoom so distorted edges stay filled
       p *= (1.0 - k * 0.22) * (1.0 + k * r2);
       return p * 0.5 + 0.5;
     }
@@ -88,37 +78,30 @@ const postMat = new THREE.ShaderMaterial({
     void main() {
       vec2 uv = fisheye(vUv, uDistort);
       if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        gl_FragColor = vec4(0.02, 0.025, 0.025, 1.0);
+        gl_FragColor = vec4(0.06, 0.07, 0.09, 1.0);
         return;
       }
 
-      // Edge chromatic aberration (bodycam/fisheye lens fringe)
+      // Subtle edge chromatic aberration for fisheye lens feel
       vec2 centerVec = uv - 0.5;
       float edge = dot(centerVec, centerVec);
-      vec2 ca = centerVec * edge * 0.018;
+      vec2 ca = centerVec * edge * 0.014;
       float r = texture2D(tDiffuse, uv + ca).r;
       float g = texture2D(tDiffuse, uv).g;
       float b = texture2D(tDiffuse, uv - ca).b;
       vec3 col = vec3(r, g, b);
 
-      // Subtle film grain + PS2 ordered dither quantization
-      float d = (bayer4(gl_FragCoord.xy) - 0.5) * 0.028;
-      col += d;
-      float levels = 30.0;
-      col = floor(col * levels + 0.5) / levels;
+      // Vibrant contrast & saturation boost
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(luma), col, 1.24);
+      col = pow(max(col, 0.0), vec3(0.92));
 
-      // Stylized gritty color grade (cool teal shadows, warm amber mids)
-      col = pow(max(col, 0.0), vec3(0.95));
-      col.r *= 1.03;
-      col.g *= 1.04;
-      col.b *= 0.96;
+      // Gentle lens edge darkening
+      float vig = smoothstep(1.05, 0.35, edge * 1.45);
+      col *= mix(0.72, 1.0, vig);
 
-      // Lens vignette
-      float vig = smoothstep(0.98, 0.25, edge * 1.65);
-      col *= mix(0.45, 1.0, vig);
-
-      // Hurt pulse tint
-      col = mix(col, vec3(0.85, 0.1, 0.1), uHurt * 0.42);
+      // Hurt crimson pulse
+      col = mix(col, vec3(0.9, 0.05, 0.05), uHurt * 0.48);
 
       gl_FragColor = vec4(col, 1.0);
     }
@@ -128,16 +111,25 @@ const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
 postScene.add(postQuad);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b100f);
-scene.fog = new THREE.FogExp2(0x0d1412, 0.0112);
+scene.background = new THREE.Color(0x28343d);
+scene.fog = new THREE.FogExp2(0x2c3842, 0.0046);
 
-const camera = new THREE.PerspectiveCamera(BASE_FOV, PIXEL_W / PIXEL_H, 0.12, 260);
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.12, 290);
 scene.add(camera);
 
-// Stylized high-contrast warehouse lighting (cool ceiling + warm bounce)
-const hemi = new THREE.HemisphereLight(0xb8d9c4, 0x3b2a1e, 0.92);
+window.addEventListener('resize', () => {
+  rtSize = getRenderSize();
+  renderer.setPixelRatio(rtSize.dpr);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderTarget.setSize(rtSize.w, rtSize.h);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// Bright vibrant warehouse lighting
+const hemi = new THREE.HemisphereLight(0xf2fbff, 0x736352, 1.55);
 scene.add(hemi);
-const amb = new THREE.AmbientLight(0x28332c, 0.42);
+const amb = new THREE.AmbientLight(0x52616b, 0.78);
 scene.add(amb);
 
 // Floating dust motes around the player for depth & atmosphere
@@ -162,7 +154,7 @@ scene.add(dust);
 const textures = createTextures();
 const sfx = new SoundFX();
 const world = new WarehouseWorld(scene, textures);
-const entities = new EntityManager(scene);
+const entities = new EntityManager(scene, textures.blood);
 const viewmodel = buildViewmodel();
 camera.add(viewmodel.root);
 
@@ -799,10 +791,10 @@ function updateLights(time) {
   for (const bay of world.bays.values()) {
     for (const l of bay.lights) {
       if (l.isShop) {
-        l.light.intensity = 2.6 + Math.sin(time * 4 + l.flickerSeed) * 0.4;
+        l.light.intensity = 4.2 + Math.sin(time * 4 + l.flickerSeed) * 0.45;
       } else {
         const flick = Math.sin(time * 13 + l.flickerSeed) * Math.sin(time * 3.7 + l.flickerSeed);
-        l.light.intensity = flick > 0.88 ? 0.45 : 1.65;
+        l.light.intensity = flick > 0.94 ? 1.8 : 3.4;
       }
     }
   }

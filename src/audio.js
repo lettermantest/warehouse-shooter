@@ -164,9 +164,15 @@ export class SoundFX {
   }
 
   hit(crit = false) {
-    const f = crit ? randRange(1650, 1950) : randRange(1150, 1450);
-    this._tone('square', f, f * 0.62, 0.04, 0.18);
-    this._noise(0.03, 950, 1.3, 0.14);
+    // Wet meaty impact + sharp bone crack
+    const f = crit ? randRange(1500, 1900) : randRange(1100, 1450);
+    this._tone('square', f, f * 0.55, 0.04, 0.16);
+    this._noise(0.09, randRange(360, 560), 1.4, 0.42, 0, 'lowpass');
+    this._noise(0.055, randRange(950, 1400), 2.2, 0.34, 0.02);
+    if (crit) {
+      this._noise(0.11, 2100, 1.8, 0.32, 0.01);
+      this._tone('sawtooth', 160, 48, 0.09, 0.25);
+    }
   }
 
   ricochet() {
@@ -181,19 +187,17 @@ export class SoundFX {
   }
 
   kill(type = 'shambler') {
-    if (type === 'loader') {
-      this._noise(0.32, 320, 0.6, 0.55, 0, 'lowpass');
-      this._tone('sawtooth', 160, 32, 0.32, 0.42);
-      this._tone('square', 92, 40, 0.2, 0.25, 0.12);
-    } else if (type === 'runner') {
-      this._noise(0.14, 900, 0.9, 0.34);
-      this._tone('sawtooth', 420, 95, 0.16, 0.24);
-    } else if (type === 'gunner') {
-      this._noise(0.18, 650, 0.8, 0.4);
-      this._tone('square', 290, 52, 0.2, 0.26);
-    } else {
-      this._noise(0.16, 500, 0.7, 0.36);
-      this._tone('sawtooth', 230, 50, 0.18, 0.26);
+    // Wet ripping gore burst + bone snap + splatter drips
+    const heavy = type === 'loader';
+    const dur = heavy ? 0.42 : 0.26;
+    this._noise(dur, heavy ? 280 : 420, 0.9, heavy ? 0.68 : 0.52, 0, 'lowpass');
+    this._noise(0.14, randRange(950, 1500), 2.0, 0.42, 0.02);
+    this._noise(0.12, randRange(1800, 2600), 1.5, 0.26, 0.06); // wet rip
+    this._tone('sawtooth', heavy ? 140 : 210, 32, dur, heavy ? 0.48 : 0.32);
+    this._tone('square', heavy ? 95 : 155, 38, 0.18, 0.24, 0.08);
+    // Wet drip/splat tail
+    for (let i = 0; i < (heavy ? 4 : 2); i++) {
+      this._noise(0.05, randRange(650, 1300), 2.8, 0.16, 0.16 + i * randRange(0.06, 0.11));
     }
   }
 
@@ -208,8 +212,9 @@ export class SoundFX {
   }
 
   enemyMelee() {
-    this._noise(0.11, 340, 0.9, 0.32);
-    this._tone('sawtooth', 150, 55, 0.12, 0.24);
+    this._noise(0.14, 300, 0.9, 0.44, 0, 'lowpass');
+    this._noise(0.09, 1350, 1.8, 0.32, 0.02);
+    this._tone('sawtooth', 135, 42, 0.16, 0.32);
   }
 
   hurt() {

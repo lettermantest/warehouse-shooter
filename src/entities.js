@@ -92,6 +92,8 @@ const geoCache = {
   pickupBox: new THREE.BoxGeometry(1.3, 1.3, 1.3),
   pickupCash: new THREE.BoxGeometry(1.15, 0.55, 0.72),
   particle: new THREE.BoxGeometry(0.34, 0.34, 0.34),
+  gib: new THREE.BoxGeometry(0.62, 0.42, 0.55),
+  bloodDecal: new THREE.PlaneGeometry(1, 1),
   hpBg: new THREE.PlaneGeometry(2.6, 0.32),
   hpFill: new THREE.PlaneGeometry(2.44, 0.18),
 };
@@ -235,12 +237,25 @@ export function createEnemyMesh(type) {
 }
 
 export class EntityManager {
-  constructor(scene) {
+  constructor(scene, bloodTex) {
     this.scene = scene;
+    this.bloodTex = bloodTex;
+    this.bloodMat = bloodTex
+      ? new THREE.MeshBasicMaterial({
+          map: bloodTex,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+        })
+      : new THREE.MeshBasicMaterial({ color: 0x8a0404 });
     this.enemies = [];
     this.corpses = [];
     this.pickups = [];
     this.particles = [];
+    this.gibs = [];
+    this.bloodDecals = [];
     this.tracers = [];
     this.hitMeshes = [];
   }
@@ -250,13 +265,65 @@ export class EntityManager {
     for (const c of this.corpses) this.scene.remove(c.group);
     for (const p of this.pickups) this.scene.remove(p.mesh);
     for (const pt of this.particles) this.scene.remove(pt.mesh);
+    for (const g of this.gibs) this.scene.remove(g.mesh);
+    for (const b of this.bloodDecals) this.scene.remove(b);
     for (const t of this.tracers) this.scene.remove(t.line);
     this.enemies = [];
     this.corpses = [];
     this.pickups = [];
     this.particles = [];
+    this.gibs = [];
+    this.bloodDecals = [];
     this.tracers = [];
     this.rebuildHitMeshes();
+  }
+
+  spawnBloodDecal(x, z, scale = 3.2, wallSide = 0, wallY = 3.5) {
+    const m = new THREE.Mesh(geoCache.bloodDecal, this.bloodMat);
+    if (wallSide !== 0) {
+      // Splatter stuck on left (-1) or right (+1) warehouse wall
+      m.position.set(wallSide * 23.85, wallY, z);
+      m.rotation.y = wallSide > 0 ? -Math.PI / 2 : Math.PI / 2;
+      m.rotation.z = Math.random() * Math.PI * 2;
+      m.scale.set(scale, scale, 1);
+    } else {
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = Math.random() * Math.PI * 2;
+      m.position.set(x, 0.04 + (this.bloodDecals.length % 10) * 0.002, z);
+      m.scale.set(scale, scale, 1);
+    }
+    this.scene.add(m);
+    this.bloodDecals.push(m);
+    // Keep capped FIFO pool so memory stays flat forever
+    if (this.bloodDecals.length > 260) {
+      const old = this.bloodDecals.shift();
+      this.scene.remove(old);
+    }
+  }
+
+  spawnGibs(origin, count = 7) {
+    const meatMat = new THREE.MeshLambertMaterial({ color: 0x7d0909 });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x450404 });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geoCache.gib, Math.random() > 0.4 ? meatMat : darkMat);
+      m.position.copy(origin);
+      m.scale.set(
+        0.5 + Math.random() * 0.9,
+        0.4 + Math.random() * 0.8,
+        0.5 + Math.random() * 0.9
+      );
+      this.scene.add(m);
+      this.gibs.push({
+        mesh: m,
+        vx: (Math.random() - 0.5) * 20,
+        vy: 6 + Math.random() * 14,
+        vz: (Math.random() - 0.5) * 20,
+        rx: (Math.random() - 0.5) * 12,
+        ry: (Math.random() - 0.5) * 12,
+        life: 6 + Math.random() * 4,
+        bounces: 0,
+      });
+    }
   }
 
   rebuildHitMeshes() {
@@ -333,7 +400,17 @@ export class EntityManager {
       enemy.vx += knockDir.x * 12;
       enemy.vz += knockDir.z * 12;
     }
-    if (hitPos) this.spawnParticles(hitPos, 0xd42222, 7, 10);
+    if (hitPos) {
+      // Heavy crimson blood spray + floor splatter decal
+      this.spawnParticles(hitPos, 0xb80808, 12, 16);
+      this.spawnParticles(hitPos, 0x5c0202, 6, 11);
+      const sx = hitPos.x + (knockDir ? knockDir.x * (2 + Math.random() * 4) : 0);
+      const sz = hitPos.z + (knockDir ? knockDir.z * (2 + Math.random() * 4) : 0);
+      this.spawnBloodDecal(sx, sz, 2.0 + Math.random() * 2.2);
+      // Splatter nearby wall if hit near edges
+      if (hitPos.x > 16) this.spawnBloodDecal(23.8, hitPos.z + (Math.random() - 0.5) * 4, 3.0 + Math.random() * 2.0, 1, 2.5 + Math.random() * 5);
+      else if (hitPos.x < -16) this.spawnBloodDecal(-23.8, hitPos.z + (Math.random() - 0.5) * 4, 3.0 + Math.random() * 2.0, -1, 2.5 + Math.random() * 5);
+    }
     if (enemy.hp <= 0) {
       this.killEnemy(enemy, knockDir);
       return true;
@@ -348,18 +425,23 @@ export class EntityManager {
     enemy.mats[0].color.setHex(enemy.baseColor);
     enemy.mats[1].color.setHex(enemy.baseAccent);
 
-    this.spawnParticles(
-      new THREE.Vector3(enemy.pos.x, 3.0, enemy.pos.z),
-      enemy.baseColor,
-      10,
-      13
-    );
-    this.spawnParticles(
-      new THREE.Vector3(enemy.pos.x, 3.0, enemy.pos.z),
-      0xaa1a1a,
-      8,
-      11
-    );
+    const center = new THREE.Vector3(enemy.pos.x, 3.2, enemy.pos.z);
+    this.spawnParticles(center, 0xc40808, 22, 22);
+    this.spawnParticles(center, 0x540202, 14, 15);
+    this.spawnParticles(center, enemy.baseColor, 8, 14);
+    this.spawnGibs(center, enemy.type === 'loader' ? 12 : 7);
+
+    // Big blood pool + splatter ring all around corpse
+    this.spawnBloodDecal(enemy.pos.x, enemy.pos.z, enemy.type === 'loader' ? 9.5 : 6.8);
+    for (let i = 0; i < 6; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 2.5 + Math.random() * 6.5;
+      const bx = enemy.pos.x + Math.cos(ang) * dist;
+      const bz = enemy.pos.z + Math.sin(ang) * dist;
+      if (bx > 22) this.spawnBloodDecal(23.8, bz, 3.6 + Math.random() * 2.5, 1, 2 + Math.random() * 6);
+      else if (bx < -22) this.spawnBloodDecal(-23.8, bz, 3.6 + Math.random() * 2.5, -1, 2 + Math.random() * 6);
+      else this.spawnBloodDecal(bx, bz, 2.2 + Math.random() * 2.8);
+    }
 
     // Fall-over ragdoll corpse animation
     this.corpses.push({
@@ -437,6 +519,34 @@ export class EntityManager {
 
   updateParticlesAndTracers(dt) {
     this.updateCorpses(dt);
+    // Tumbling meat gibs that bounce and leave blood decals
+    for (let i = this.gibs.length - 1; i >= 0; i--) {
+      const g = this.gibs[i];
+      g.life -= dt;
+      if (g.life <= 0) {
+        this.scene.remove(g.mesh);
+        this.gibs.splice(i, 1);
+        continue;
+      }
+      g.vy -= 34 * dt;
+      g.mesh.position.x += g.vx * dt;
+      g.mesh.position.y += g.vy * dt;
+      g.mesh.position.z += g.vz * dt;
+      g.mesh.rotation.x += g.rx * dt;
+      g.mesh.rotation.y += g.ry * dt;
+      if (g.mesh.position.y <= 0.25) {
+        g.mesh.position.y = 0.25;
+        if (g.bounces < 2) {
+          this.spawnBloodDecal(g.mesh.position.x, g.mesh.position.z, 1.4 + Math.random() * 1.1);
+          g.bounces += 1;
+        }
+        g.vy = -g.vy * 0.35;
+        g.vx *= 0.62;
+        g.vz *= 0.62;
+        g.rx *= 0.6;
+        g.ry *= 0.6;
+      }
+    }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;

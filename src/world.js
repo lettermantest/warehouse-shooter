@@ -301,10 +301,10 @@ export class WarehouseWorld {
 
     if (idx % 2 === 0 || isShop) {
       const pl = new THREE.PointLight(
-        isShop ? 0x66ff9e : 0xd9f0cc,
-        isShop ? 2.6 : 1.5,
-        isShop ? 62 : 46,
-        1.4
+        isShop ? 0x5effa0 : 0xfff4de,
+        isShop ? 4.2 : 3.4,
+        isShop ? 82 : 76,
+        1.1
       );
       pl.position.set(0, CEILING_HEIGHT - 2.6, zCenter);
       group.add(pl);
