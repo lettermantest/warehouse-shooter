@@ -11,9 +11,11 @@ import {
   getShopItems,
 } from './weapons.js';
 
-// Low-res PS2 internal framebuffer
-const PIXEL_W = 480;
-const PIXEL_H = 270;
+// Stylized low-res PS2 internal framebuffer
+const PIXEL_W = 512;
+const PIXEL_H = 288;
+const BASE_FOV = 98;
+const SPRINT_FOV = 110;
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({
@@ -24,19 +26,138 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(1);
 renderer.setSize(PIXEL_W, PIXEL_H, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
+
+// Offscreen low-res target for fisheye + PS2 dither/grade pass
+const renderTarget = new THREE.WebGLRenderTarget(PIXEL_W, PIXEL_H, {
+  minFilter: THREE.NearestFilter,
+  magFilter: THREE.NearestFilter,
+  depthBuffer: true,
+});
+
+const postScene = new THREE.Scene();
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const postMat = new THREE.ShaderMaterial({
+  uniforms: {
+    tDiffuse: { value: renderTarget.texture },
+    uRes: { value: new THREE.Vector2(PIXEL_W, PIXEL_H) },
+    uTime: { value: 0 },
+    uDistort: { value: 0.28 },
+    uHurt: { value: 0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uRes;
+    uniform float uTime;
+    uniform float uDistort;
+    uniform float uHurt;
+    varying vec2 vUv;
+
+    // 4x4 ordered Bayer threshold
+    float bayer4(vec2 p) {
+      vec2 m = mod(floor(p), 4.0);
+      float x = m.x;
+      float y = m.y;
+      if (y < 0.5) {
+        if (x < 0.5) return 0.0/16.0; if (x < 1.5) return 8.0/16.0; if (x < 2.5) return 2.0/16.0; return 10.0/16.0;
+      } else if (y < 1.5) {
+        if (x < 0.5) return 12.0/16.0; if (x < 1.5) return 4.0/16.0; if (x < 2.5) return 14.0/16.0; return 6.0/16.0;
+      } else if (y < 2.5) {
+        if (x < 0.5) return 3.0/16.0; if (x < 1.5) return 11.0/16.0; if (x < 2.5) return 1.0/16.0; return 9.0/16.0;
+      } else {
+        if (x < 0.5) return 15.0/16.0; if (x < 1.5) return 7.0/16.0; if (x < 2.5) return 13.0/16.0; return 5.0/16.0;
+      }
+    }
+
+    vec2 fisheye(vec2 uv, float k) {
+      vec2 p = uv * 2.0 - 1.0;
+      float r2 = dot(p, p);
+      // Slight zoom so distorted edges stay filled
+      p *= (1.0 - k * 0.22) * (1.0 + k * r2);
+      return p * 0.5 + 0.5;
+    }
+
+    void main() {
+      vec2 uv = fisheye(vUv, uDistort);
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        gl_FragColor = vec4(0.02, 0.025, 0.025, 1.0);
+        return;
+      }
+
+      // Edge chromatic aberration (bodycam/fisheye lens fringe)
+      vec2 centerVec = uv - 0.5;
+      float edge = dot(centerVec, centerVec);
+      vec2 ca = centerVec * edge * 0.018;
+      float r = texture2D(tDiffuse, uv + ca).r;
+      float g = texture2D(tDiffuse, uv).g;
+      float b = texture2D(tDiffuse, uv - ca).b;
+      vec3 col = vec3(r, g, b);
+
+      // Subtle film grain + PS2 ordered dither quantization
+      float d = (bayer4(gl_FragCoord.xy) - 0.5) * 0.028;
+      col += d;
+      float levels = 30.0;
+      col = floor(col * levels + 0.5) / levels;
+
+      // Stylized gritty color grade (cool teal shadows, warm amber mids)
+      col = pow(max(col, 0.0), vec3(0.95));
+      col.r *= 1.03;
+      col.g *= 1.04;
+      col.b *= 0.96;
+
+      // Lens vignette
+      float vig = smoothstep(0.98, 0.25, edge * 1.65);
+      col *= mix(0.45, 1.0, vig);
+
+      // Hurt pulse tint
+      col = mix(col, vec3(0.85, 0.1, 0.1), uHurt * 0.42);
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+});
+const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
+postScene.add(postQuad);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0f1312);
-scene.fog = new THREE.FogExp2(0x101614, 0.0115);
+scene.background = new THREE.Color(0x0b100f);
+scene.fog = new THREE.FogExp2(0x0d1412, 0.0112);
 
-const camera = new THREE.PerspectiveCamera(72, PIXEL_W / PIXEL_H, 0.15, 240);
+const camera = new THREE.PerspectiveCamera(BASE_FOV, PIXEL_W / PIXEL_H, 0.12, 260);
 scene.add(camera);
 
-// Warehouse ambient + hemisphere light for murky PS2 look
-const hemi = new THREE.HemisphereLight(0xb8ccb4, 0x262926, 0.72);
+// Stylized high-contrast warehouse lighting (cool ceiling + warm bounce)
+const hemi = new THREE.HemisphereLight(0xb8d9c4, 0x3b2a1e, 0.92);
 scene.add(hemi);
-const amb = new THREE.AmbientLight(0x28302b, 0.45);
+const amb = new THREE.AmbientLight(0x28332c, 0.42);
 scene.add(amb);
+
+// Floating dust motes around the player for depth & atmosphere
+const dustCount = 260;
+const dustGeo = new THREE.BufferGeometry();
+const dustPos = new Float32Array(dustCount * 3);
+for (let i = 0; i < dustCount; i++) {
+  dustPos[i * 3] = (Math.random() - 0.5) * 44;
+  dustPos[i * 3 + 1] = Math.random() * 19 + 1;
+  dustPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+}
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+const dustMat = new THREE.PointsMaterial({
+  color: 0xd5ebd8,
+  size: 0.28,
+  transparent: true,
+  opacity: 0.45,
+});
+const dust = new THREE.Points(dustGeo, dustMat);
+scene.add(dust);
 
 const textures = createTextures();
 const sfx = new SoundFX();
@@ -92,6 +213,8 @@ let player = {
   radius: 1.35,
   bobPhase: 0,
   stepTimer: 0,
+  heartTimer: 0,
+  shake: 0,
 };
 let weapon = createWeaponState();
 let wave = 1;
@@ -126,6 +249,8 @@ function resetGame() {
     radius: 1.35,
     bobPhase: 0,
     stepTimer: 0,
+    heartTimer: 0,
+    shake: 0,
   };
   weapon = createWeaponState();
   viewmodel.setAppearance(weapon.active);
@@ -142,11 +267,10 @@ function resetGame() {
   entities.clear();
   world.reset();
 
-  // Seed initial couple enemies ahead
   entities.spawnEnemy('shambler', -6, -42, 1);
   entities.spawnEnemy('shambler', 7, -58, 1);
 
-  updateCamera();
+  updateCamera(0);
   updateHUD();
   showBanner('WAVE 1', 1.6);
 }
@@ -166,7 +290,7 @@ function lockPointer() {
     try {
       canvas.requestPointerLock();
     } catch {
-      // Ignore if rejected
+      // Ignore rejection
     }
   }
 }
@@ -212,37 +336,40 @@ function renderShop() {
       </div>
       <div class="shop-desc">${item.desc}</div>
     `;
-    if (!disabled) {
-      el.addEventListener('click', () => {
-        if (player.cash < item.cost) return;
-        player.cash -= item.cost;
-        if (item.kind === 'heal') {
-          player.hp = Math.min(player.maxHp, player.hp + item.amount);
-        } else if (item.kind === 'maxhp') {
-          player.maxHp += item.amount;
-          player.hp = Math.min(player.maxHp, player.hp + item.amount);
-          weapon.upgrades.maxHp += 1;
-        } else {
-          item.buy();
-        }
-        sfx.buy();
-        viewmodel.setAppearance(weapon.active);
-        renderShop();
-        updateHUD();
-      });
-    }
+    el.addEventListener('mouseenter', () => {
+      if (!disabled) sfx.shopHover();
+    });
+    el.addEventListener('click', () => {
+      if (disabled) {
+        sfx.shopError();
+        return;
+      }
+      if (player.cash < item.cost) return;
+      player.cash -= item.cost;
+      if (item.kind === 'heal') {
+        player.hp = Math.min(player.maxHp, player.hp + item.amount);
+      } else if (item.kind === 'maxhp') {
+        player.maxHp += item.amount;
+        player.hp = Math.min(player.maxHp, player.hp + item.amount);
+        weapon.upgrades.maxHp += 1;
+      } else {
+        item.buy();
+      }
+      sfx.buy();
+      viewmodel.setAppearance(weapon.active);
+      renderShop();
+      updateHUD();
+    });
     ui.shopGrid.appendChild(el);
   }
 }
 
-// Button handlers
 document.getElementById('start-btn').addEventListener('click', startGame);
 document.getElementById('resume-btn').addEventListener('click', resumeGame);
 document.getElementById('restart-pause-btn').addEventListener('click', startGame);
 document.getElementById('restart-btn').addEventListener('click', startGame);
 document.getElementById('shop-close-btn').addEventListener('click', closeShop);
 
-// Input handlers
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && mode === 'playing') {
     setMode('paused');
@@ -285,8 +412,9 @@ document.addEventListener('keydown', (e) => {
   if (code === 'Digit3') switchWeapon('shotgun');
   if (code === 'KeyE' && nearShop) openShop();
   if (code === 'Space' && player.onGround) {
-    player.vy = 18.5;
+    player.vy = 18.8;
     player.onGround = false;
+    sfx.jump();
   }
 });
 
@@ -301,6 +429,7 @@ function switchWeapon(id) {
   weapon.reloadTimer = 0;
   weapon.fireTimer = 0.14;
   viewmodel.setAppearance(id);
+  sfx.switchWeapon();
   updateHUD();
 }
 
@@ -314,7 +443,7 @@ function startReload() {
   }
   weapon.reloading = true;
   weapon.reloadTimer = def.reloadTime;
-  sfx.reload();
+  sfx.reload(weapon.active);
 }
 
 function tryFire() {
@@ -328,11 +457,15 @@ function tryFire() {
 
   weapon.mag[weapon.active] -= 1;
   weapon.fireTimer = def.fireRate;
-  weapon.recoil = Math.min(1, weapon.recoil + (weapon.active === 'shotgun' ? 0.9 : 0.45));
-  weapon.muzzleTimer = 0.05;
+  weapon.recoil = Math.min(1, weapon.recoil + (weapon.active === 'shotgun' ? 0.95 : 0.45));
+  if (weapon.active === 'pistol') weapon.slideKick = 1.0;
+  if (weapon.active === 'shotgun') weapon.pumpPhase = 1.0;
+  player.shake = Math.min(0.65, player.shake + (weapon.active === 'shotgun' ? 0.42 : 0.14));
+
+  weapon.muzzleTimer = 0.055;
   viewmodel.flash.visible = true;
   viewmodel.flash.rotation.z = Math.random() * Math.PI;
-  viewmodel.flashLight.intensity = 3.5;
+  viewmodel.flashLight.intensity = weapon.active === 'shotgun' ? 5.2 : 3.8;
 
   sfx.shoot(weapon.active);
 
@@ -342,10 +475,10 @@ function tryFire() {
   viewmodel.flash.getWorldPosition(muzzleWorld);
 
   const worldTargets = world.getRayTargets();
-  const enemyTargets = entities.hitMeshes;
-  const allTargets = enemyTargets.concat(worldTargets);
+  const allTargets = entities.hitMeshes.concat(worldTargets);
 
   let hitAny = false;
+  let hitSurface = false;
   for (let p = 0; p < def.pellets; p++) {
     const dir = forward.clone();
     dir.x += (Math.random() - 0.5) * def.spread * 2;
@@ -365,7 +498,7 @@ function tryFire() {
         hitAny = true;
         const killed = entities.damageEnemy(enemy, def.damage, h.point, dir);
         if (killed) {
-          sfx.kill();
+          sfx.kill(enemy.type);
           player.kills += 1;
           waveKills += 1;
           if (waveKills >= waveQuota) {
@@ -377,6 +510,7 @@ function tryFire() {
           }
         }
       } else {
+        hitSurface = true;
         entities.spawnParticles(h.point, 0xffe08a, 4, 8);
       }
     } else {
@@ -387,7 +521,10 @@ function tryFire() {
 
   if (hitAny) {
     hitmarkerTimer = 0.12;
-    sfx.hit();
+    sfx.hit(weapon.active === 'shotgun');
+  } else if (hitSurface) {
+    if (Math.random() < 0.45) sfx.ricochet();
+    else sfx.crateHit();
   }
 
   if (weapon.mag[weapon.active] === 0 && weapon.reserve[weapon.active] > 0) {
@@ -398,9 +535,7 @@ function tryFire() {
 
 function resolveCollisions(pos, radius) {
   const cols = world.getCollidersNear(pos.z, 20);
-  // Warehouse side walls
   pos.x = Math.max(-HALF_WIDTH + radius + 0.5, Math.min(HALF_WIDTH - radius - 0.5, pos.x));
-  // Sliding rear wall
   const rearZ = world.getRearWallZ();
   if (pos.z > rearZ - radius - 0.5) pos.z = rearZ - radius - 0.5;
 
@@ -426,7 +561,8 @@ function resolveCollisions(pos, radius) {
 function damagePlayer(amount) {
   if (mode !== 'playing') return;
   player.hp = Math.max(0, player.hp - amount);
-  dmgFlashTimer = 0.2;
+  dmgFlashTimer = 0.24;
+  player.shake = Math.min(0.9, player.shake + 0.45);
   sfx.hurt();
   if (player.hp <= 0) {
     if (document.pointerLockElement) document.exitPointerLock();
@@ -441,13 +577,21 @@ function damagePlayer(amount) {
   updateHUD();
 }
 
-function updateCamera() {
-  camera.position.set(player.pos.x, player.pos.y, player.pos.z);
-  const bob = Math.sin(player.bobPhase) * 0.14;
+function updateCamera(dt, sprint = false) {
+  const targetFov = sprint ? SPRINT_FOV : BASE_FOV;
+  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
+  camera.updateProjectionMatrix();
+
+  player.shake = Math.max(0, player.shake - dt * 2.8);
+  const sx = (Math.random() - 0.5) * player.shake * 0.18;
+  const sy = (Math.random() - 0.5) * player.shake * 0.18;
+
+  camera.position.set(player.pos.x + sx, player.pos.y + sy, player.pos.z);
+  const bob = Math.sin(player.bobPhase) * 0.16;
   camera.position.y += bob;
   camera.rotation.order = 'YXZ';
   camera.rotation.y = player.yaw;
-  camera.rotation.x = player.pitch;
+  camera.rotation.x = player.pitch + player.shake * 0.03;
 }
 
 function spawnWaveEnemy() {
@@ -462,12 +606,11 @@ function spawnWaveEnemy() {
   entities.spawnEnemy(type, x, z, wave);
 }
 
-function updateEnemies(dt) {
+function updateEnemies(dt, time) {
   const worldTargets = world.getRayTargets();
 
   for (let i = entities.enemies.length - 1; i >= 0; i--) {
     const e = entities.enemies[i];
-    // Recycle enemies far behind the player
     if (e.pos.z > world.getRearWallZ() + 18) {
       scene.remove(e.group);
       entities.enemies.splice(i, 1);
@@ -489,26 +632,19 @@ function updateEnemies(dt) {
     const dirX = toPx / dist;
     const dirZ = toPz / dist;
 
-    // Face player
     e.group.rotation.y = Math.atan2(dirX, dirZ);
+    // Keep floating HP bar facing player
+    if (e.hpGroup.visible) e.hpGroup.rotation.y = 0;
 
     let moveX = 0;
     let moveZ = 0;
 
     if (e.ranged) {
-      // Hold mid-range & strafe
-      if (dist > 28) {
-        moveX = dirX;
-        moveZ = dirZ;
-      } else if (dist < 14) {
-        moveX = -dirX * 0.7;
-        moveZ = -dirZ * 0.7;
-      } else {
-        moveX = -dirZ * 0.55 * e.strafeDir;
-        moveZ = dirX * 0.55 * e.strafeDir;
-      }
+      if (dist > 28) { moveX = dirX; moveZ = dirZ; }
+      else if (dist < 14) { moveX = -dirX * 0.7; moveZ = -dirZ * 0.7; }
+      else { moveX = -dirZ * 0.55 * e.strafeDir; moveZ = dirX * 0.55 * e.strafeDir; }
     } else if (e.type === 'runner') {
-      e.phase += dt * 5.2;
+      e.phase += dt * 5.6;
       const zig = Math.sin(e.phase) * 0.55;
       moveX = dirX - dirZ * zig;
       moveZ = dirZ + dirX * zig;
@@ -523,7 +659,6 @@ function updateEnemies(dt) {
     e.vx *= Math.pow(0.002, dt);
     e.vz *= Math.pow(0.002, dt);
 
-    // Simple separation between enemies
     for (let j = 0; j < entities.enemies.length; j++) {
       if (i === j) continue;
       const o = entities.enemies[j];
@@ -541,15 +676,61 @@ function updateEnemies(dt) {
 
     resolveCollisions(e.pos, e.radius);
 
-    // Walk animation
-    const walk = Math.sin(performance.now() * 0.009 + e.phase) * 0.55;
-    e.parts.legL.rotation.x = walk;
-    e.parts.legR.rotation.x = -walk;
-    e.parts.armL.rotation.x = -walk * 0.6;
-    e.parts.armR.rotation.x = e.ranged ? -0.9 : walk * 0.6;
+    // Articulated type-specific animation
+    if (e.attackAnim > 0) e.attackAnim = Math.max(0, e.attackAnim - dt * 3.8);
+    const freq = e.type === 'runner' ? 14 : e.type === 'loader' ? 5.2 : 8.5;
+    const t = time * freq + e.phase;
+    const stride = Math.sin(t);
+    const strideCos = Math.cos(t);
+    const p = e.parts;
+
+    p.legL.hip.rotation.x = stride * 0.62;
+    p.legR.hip.rotation.x = -stride * 0.62;
+    p.legL.knee.rotation.x = Math.max(0, -strideCos) * 0.72;
+    p.legR.knee.rotation.x = Math.max(0, strideCos) * 0.72;
+
+    if (e.type === 'shambler') {
+      p.torsoPivot.rotation.x = 0.18 + Math.sin(t * 0.5) * 0.06;
+      p.torsoPivot.rotation.z = stride * 0.08;
+      p.headPivot.rotation.z = Math.sin(t * 0.7) * 0.18;
+      p.armL.shoulder.rotation.x = -0.95 + stride * 0.25 - e.attackAnim * 0.9;
+      p.armR.shoulder.rotation.x = -1.05 - stride * 0.25 - e.attackAnim * 0.9;
+      p.armL.elbow.rotation.x = -0.35;
+      p.armR.elbow.rotation.x = -0.35;
+    } else if (e.type === 'runner') {
+      p.torsoPivot.rotation.x = 0.36;
+      p.torsoPivot.rotation.z = Math.sin(e.phase) * 0.14;
+      p.headPivot.rotation.x = -0.22;
+      p.armL.shoulder.rotation.x = -stride * 0.85 - e.attackAnim * 0.7;
+      p.armR.shoulder.rotation.x = stride * 0.85 - e.attackAnim * 0.7;
+      p.armL.elbow.rotation.x = -0.95;
+      p.armR.elbow.rotation.x = -0.95;
+    } else if (e.type === 'gunner') {
+      p.torsoPivot.rotation.x = 0.06;
+      p.torsoPivot.rotation.y = 0.18;
+      p.armR.shoulder.rotation.x = -1.35 + e.attackAnim * 0.35;
+      p.armR.elbow.rotation.x = -0.15;
+      p.armL.shoulder.rotation.x = -0.9;
+      p.armL.elbow.rotation.x = -0.55;
+      // Visor glow flash before shooting
+      const charge = e.cooldown < 0.45 && e.cooldown > 0;
+      e.matEye.color.setHex(charge ? 0xffffff : e.baseEye);
+    } else {
+      // Heavy loader hydraulic stomp
+      p.torsoPivot.rotation.y = stride * 0.14;
+      p.torsoPivot.rotation.x = 0.1 + Math.abs(stride) * 0.05;
+      p.armL.shoulder.rotation.x = -0.35 + stride * 0.4 - e.attackAnim * 1.4;
+      p.armR.shoulder.rotation.x = -0.35 - stride * 0.4 - e.attackAnim * 1.4;
+      p.armL.elbow.rotation.x = -0.55;
+      p.armR.elbow.rotation.x = -0.55;
+    }
 
     // Attack logic
+    const prevCd = e.cooldown;
     e.cooldown -= dt;
+    if (e.ranged && prevCd >= 0.4 && e.cooldown < 0.4 && dist <= e.attackRange) {
+      sfx.enemyTelegraph();
+    }
     if (e.cooldown <= 0 && dist <= e.attackRange) {
       if (e.ranged) {
         const origin = new THREE.Vector3(e.pos.x, 4.2, e.pos.z);
@@ -560,16 +741,19 @@ function updateEnemies(dt) {
         const blocked = raycaster.intersectObjects(worldTargets, false).length > 0;
         if (!blocked) {
           sfx.enemyShoot();
+          e.attackAnim = 1.0;
           const spreadTarget = target.clone();
           spreadTarget.x += (Math.random() - 0.5) * 1.8;
           spreadTarget.y += (Math.random() - 0.5) * 1.2;
-          entities.spawnTracer(origin, spreadTarget, 0x45e8ff);
+          entities.spawnTracer(origin, spreadTarget, 0x45f0ff);
           if (Math.random() < 0.58) damagePlayer(e.damage);
           e.cooldown = e.attackCd;
         } else {
           e.cooldown = 0.4;
         }
       } else {
+        sfx.enemyMelee();
+        e.attackAnim = 1.0;
         damagePlayer(e.damage);
         e.cooldown = e.attackCd;
       }
@@ -588,7 +772,6 @@ function updatePickups(dt) {
     const dz = player.pos.z - p.mesh.position.z;
     const dist = Math.hypot(dx, dz);
 
-    // Slight magnet pull
     if (dist < 10) {
       p.mesh.position.x += (dx / (dist || 1)) * 18 * dt;
       p.mesh.position.z += (dz / (dist || 1)) * 18 * dt;
@@ -603,7 +786,7 @@ function updatePickups(dt) {
           if (weapon.owned.smg) weapon.reserve.smg += 45;
           if (weapon.owned.shotgun) weapon.reserve.shotgun += 10;
         }
-        sfx.pickup();
+        sfx.pickup(p.kind);
         updateHUD();
       }
       scene.remove(p.mesh);
@@ -616,13 +799,23 @@ function updateLights(time) {
   for (const bay of world.bays.values()) {
     for (const l of bay.lights) {
       if (l.isShop) {
-        l.light.intensity = 2.4 + Math.sin(time * 4 + l.flickerSeed) * 0.35;
+        l.light.intensity = 2.6 + Math.sin(time * 4 + l.flickerSeed) * 0.4;
       } else {
         const flick = Math.sin(time * 13 + l.flickerSeed) * Math.sin(time * 3.7 + l.flickerSeed);
-        l.light.intensity = flick > 0.88 ? 0.45 : 1.5;
+        l.light.intensity = flick > 0.88 ? 0.45 : 1.65;
       }
     }
   }
+}
+
+function updateDust(dt) {
+  dust.position.z = player.pos.z - 22;
+  const pos = dust.geometry.attributes.position.array;
+  for (let i = 0; i < dustCount; i++) {
+    pos[i * 3 + 1] -= dt * 0.35;
+    if (pos[i * 3 + 1] < 0.8) pos[i * 3 + 1] = 19.5;
+  }
+  dust.geometry.attributes.position.needsUpdate = true;
 }
 
 function updateHUD() {
@@ -646,12 +839,13 @@ let lastTime = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const time = now * 0.001;
   lastTime = now;
 
-  updateLights(now * 0.001);
+  updateLights(time);
+  updateDust(dt);
 
   if (mode === 'playing') {
-    // Player movement
     const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const baseSpeed = 20 * (1 + weapon.upgrades.speed * 0.1);
     const speed = sprint ? baseSpeed * 1.42 : baseSpeed;
@@ -675,19 +869,20 @@ function loop(now) {
       player.pos.x += vx * speed * dt;
       player.pos.z += vz * speed * dt;
 
-      player.bobPhase += dt * (sprint ? 14 : 9.5);
+      player.bobPhase += dt * (sprint ? 14.5 : 9.5);
       player.stepTimer -= dt;
       if (player.stepTimer <= 0 && player.onGround) {
         sfx.step();
-        player.stepTimer = sprint ? 0.28 : 0.4;
+        player.stepTimer = sprint ? 0.27 : 0.4;
       }
     }
 
-    // Gravity & jump
+    const wasAir = !player.onGround;
     player.vy -= 48 * dt;
     player.pos.y += player.vy * dt;
     if (player.pos.y <= 4.9) {
       player.pos.y = 4.9;
+      if (wasAir && player.vy < -10) sfx.land();
       player.vy = 0;
       player.onGround = true;
     }
@@ -698,11 +893,9 @@ function loop(now) {
     const distFt = Math.max(0, Math.floor(-player.pos.z));
     if (distFt > player.maxDist) player.maxDist = distFt;
 
-    // Shop proximity check
     const sp = world.getNearestShop(player.pos);
     nearShop = !!(sp && sp.dist < 14);
 
-    // Weapon timers
     if (weapon.fireTimer > 0) weapon.fireTimer -= dt;
     if (weapon.reloading) {
       weapon.reloadTimer -= dt;
@@ -715,11 +908,8 @@ function loop(now) {
         weapon.reloading = false;
       }
     }
-    if (mouseDown && WEAPON_DEFS[weapon.active].auto) {
-      tryFire();
-    }
+    if (mouseDown && WEAPON_DEFS[weapon.active].auto) tryFire();
 
-    // Muzzle flash & recoil decay
     if (weapon.muzzleTimer > 0) {
       weapon.muzzleTimer -= dt;
       if (weapon.muzzleTimer <= 0) {
@@ -727,30 +917,28 @@ function loop(now) {
         viewmodel.flashLight.intensity = 0;
       }
     }
-    weapon.recoil = Math.max(0, weapon.recoil - dt * 6.5);
-    const swayX = Math.cos(player.bobPhase * 0.5) * 0.025;
-    const swayY = Math.abs(Math.sin(player.bobPhase * 0.5)) * 0.025;
-    const reloadDip = weapon.reloading ? -0.25 : 0;
-    viewmodel.gunGroup.position.set(
-      0.55 + swayX,
-      -0.46 - swayY + reloadDip,
-      -0.95 + weapon.recoil * 0.2
-    );
-    viewmodel.gunGroup.rotation.x = weapon.recoil * 0.22 + (weapon.reloading ? -0.35 : 0);
+    viewmodel.updateAnimations(weapon, player.bobPhase, dt);
 
-    // Enemy spawning
+    // Low HP heartbeat
+    if (player.hp > 0 && player.hp <= player.maxHp * 0.3) {
+      player.heartTimer -= dt;
+      if (player.heartTimer <= 0) {
+        sfx.heartbeat();
+        player.heartTimer = 0.9;
+      }
+    }
+
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
       spawnWaveEnemy();
       spawnTimer = Math.max(0.45, 2.1 - wave * 0.14);
     }
 
-    updateEnemies(dt);
+    updateEnemies(dt, time);
     updatePickups(dt);
     entities.updateParticlesAndTracers(dt);
-    updateCamera();
+    updateCamera(dt, sprint && moving);
 
-    // Feedback timers
     if (hitmarkerTimer > 0) {
       hitmarkerTimer -= dt;
       ui.hitmarker.style.opacity = hitmarkerTimer > 0 ? '1' : '0';
@@ -761,21 +949,27 @@ function loop(now) {
     }
     if (dmgFlashTimer > 0) {
       dmgFlashTimer -= dt;
-      ui.dmgFlash.style.opacity = dmgFlashTimer > 0 ? String(dmgFlashTimer * 2.2) : '0';
+      ui.dmgFlash.style.opacity = dmgFlashTimer > 0 ? String(dmgFlashTimer * 2.0) : '0';
     }
 
     updateHUD();
   } else if (mode === 'title') {
-    // Slow atmospheric camera pan on title screen
     const t = now * 0.0004;
+    camera.fov = BASE_FOV;
+    camera.updateProjectionMatrix();
     camera.position.set(Math.sin(t) * 6, 7.5, 4);
     camera.lookAt(Math.sin(t * 0.7) * 3, 6, -70);
   }
 
+  // Render scene to low-res target, then run fisheye + PS2 dither shader pass
+  postMat.uniforms.uTime.value = time;
+  postMat.uniforms.uHurt.value = Math.min(1, dmgFlashTimer * 3.5);
+  renderer.setRenderTarget(renderTarget);
   renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  renderer.render(postScene, postCam);
 }
 
-// Init world for title backdrop
 world.reset(1337);
 setMode('title');
 requestAnimationFrame(loop);

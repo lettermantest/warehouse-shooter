@@ -4,46 +4,40 @@ export const WEAPON_DEFS = {
   pistol: {
     id: 'pistol',
     name: 'M92 PISTOL',
-    damage: 20,
-    fireRate: 0.22,
+    damage: 22,
+    fireRate: 0.21,
     reloadTime: 1.05,
     magSize: 12,
-    spread: 0.012,
+    spread: 0.011,
     pellets: 1,
-    range: 140,
+    range: 150,
     auto: false,
-    color: 0x454b52,
-    barrelLen: 0.65,
     cost: 0,
   },
   smg: {
     id: 'smg',
     name: 'MP-50 SMG',
     damage: 14,
-    fireRate: 0.085,
+    fireRate: 0.082,
     reloadTime: 1.25,
     magSize: 30,
-    spread: 0.032,
+    spread: 0.03,
     pellets: 1,
-    range: 120,
+    range: 130,
     auto: true,
-    color: 0x383e45,
-    barrelLen: 0.95,
     cost: 180,
   },
   shotgun: {
     id: 'shotgun',
     name: 'M870 SHOTGUN',
-    damage: 15,
+    damage: 16,
     fireRate: 0.68,
     reloadTime: 1.45,
     magSize: 6,
-    spread: 0.075,
+    spread: 0.072,
     pellets: 6,
-    range: 65,
+    range: 70,
     auto: false,
-    color: 0x5c3e26,
-    barrelLen: 1.15,
     cost: 280,
   },
 };
@@ -65,6 +59,8 @@ export function createWeaponState() {
     reloadTimer: 0,
     reloading: false,
     recoil: 0,
+    slideKick: 0,
+    pumpPhase: 0,
     muzzleTimer: 0,
   };
 }
@@ -74,76 +70,222 @@ export function getEffectiveWeapon(state, id = state.active) {
   return {
     ...base,
     damage: Math.round(base.damage * (1 + state.upgrades.damage * 0.2)),
-    fireRate: Math.max(0.045, base.fireRate * Math.pow(0.9, state.upgrades.fireRate)),
+    fireRate: Math.max(0.042, base.fireRate * Math.pow(0.9, state.upgrades.fireRate)),
     magSize: base.magSize + Math.round(base.magSize * 0.2 * state.upgrades.mag),
   };
+}
+
+function addBox(parent, w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  parent.add(m);
+  return m;
 }
 
 export function buildViewmodel() {
   const root = new THREE.Group();
   const gunGroup = new THREE.Group();
-  gunGroup.position.set(0.55, -0.46, -0.95);
+  gunGroup.position.set(0.46, -0.4, -0.78);
   root.add(gunGroup);
 
-  const metal = new THREE.MeshLambertMaterial({ color: 0x454b52 });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x222629 });
-  const wood = new THREE.MeshLambertMaterial({ color: 0x6e4a2b });
+  const gunSteel = new THREE.MeshLambertMaterial({ color: 0x3b4147 });
+  const slideMat = new THREE.MeshLambertMaterial({ color: 0x565e66 });
+  const darkMetal = new THREE.MeshLambertMaterial({ color: 0x1b1f23 });
+  const chrome = new THREE.MeshLambertMaterial({ color: 0x8c969e });
+  const polymer = new THREE.MeshLambertMaterial({ color: 0x26292b });
+  const wood = new THREE.MeshLambertMaterial({ color: 0x6b4222 });
+  const woodDark = new THREE.MeshLambertMaterial({ color: 0x452913 });
+  const brass = new THREE.MeshLambertMaterial({ color: 0xcfa438 });
+  const glove = new THREE.MeshLambertMaterial({ color: 0x222624 });
+  const sleeve = new THREE.MeshLambertMaterial({ color: 0x3c4738 });
+  const redDot = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
+  const sightDot = new THREE.MeshBasicMaterial({ color: 0x5cff8c });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.62), metal);
-  gunGroup.add(body);
+  // === M92 PISTOL ===
+  const pistol = new THREE.Group();
+  const pSlide = new THREE.Group();
+  // Slide body + ejection port + serrations + iron sights
+  addBox(pSlide, 0.135, 0.115, 0.56, slideMat, 0, 0.085, -0.14);
+  addBox(pSlide, 0.14, 0.04, 0.16, darkMetal, 0, 0.105, -0.1); // port
+  addBox(pSlide, 0.025, 0.04, 0.03, sightDot, 0, 0.155, -0.39); // front sight
+  addBox(pSlide, 0.04, 0.038, 0.025, darkMetal, -0.042, 0.155, 0.11); // rear L
+  addBox(pSlide, 0.04, 0.038, 0.025, darkMetal, 0.042, 0.155, 0.11); // rear R
+  addBox(pSlide, 0.018, 0.018, 0.02, sightDot, -0.042, 0.16, 0.125);
+  addBox(pSlide, 0.018, 0.018, 0.02, sightDot, 0.042, 0.16, 0.125);
+  pistol.add(pSlide);
+  // Exposed barrel & recoil guide
+  addBox(pistol, 0.068, 0.068, 0.64, chrome, 0, 0.085, -0.2);
+  addBox(pistol, 0.045, 0.045, 0.04, darkMetal, 0, 0.085, -0.525); // bore
+  // Lower frame & rail
+  addBox(pistol, 0.115, 0.085, 0.52, gunSteel, 0, -0.005, -0.11);
+  addBox(pistol, 0.09, 0.03, 0.2, darkMetal, 0, -0.055, -0.27); // under rail
+  // Trigger guard & trigger
+  addBox(pistol, 0.04, 0.018, 0.15, darkMetal, 0, -0.11, -0.02);
+  addBox(pistol, 0.04, 0.075, 0.02, darkMetal, 0, -0.075, -0.09);
+  addBox(pistol, 0.02, 0.055, 0.02, gunSteel, 0, -0.07, 0.0, 0.25);
+  // Grip + rubber panels + mag baseplate
+  addBox(pistol, 0.11, 0.29, 0.145, gunSteel, 0, -0.17, 0.11, 0.22);
+  addBox(pistol, 0.122, 0.22, 0.115, polymer, 0, -0.165, 0.11, 0.22);
+  addBox(pistol, 0.115, 0.03, 0.155, darkMetal, 0, -0.32, 0.145, 0.22);
+  // Right & left gloved hands
+  addBox(pistol, 0.16, 0.15, 0.2, glove, 0.02, -0.16, 0.14, 0.2);
+  addBox(pistol, 0.17, 0.14, 0.36, sleeve, 0.07, -0.26, 0.36, 0.32, -0.15);
+  addBox(pistol, 0.14, 0.13, 0.19, glove, -0.07, -0.21, 0.09, 0.22, 0.35);
+  addBox(pistol, 0.16, 0.13, 0.38, sleeve, -0.22, -0.31, 0.32, 0.28, 0.45);
+  gunGroup.add(pistol);
 
-  const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.55), dark);
-  barrel.position.set(0, 0.05, -0.45);
-  gunGroup.add(barrel);
-
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.18), wood);
-  grip.position.set(0, -0.18, 0.18);
-  grip.rotation.x = 0.25;
-  gunGroup.add(grip);
-
-  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.12), dark);
-  mag.position.set(0, -0.2, -0.14);
-  mag.visible = false;
-  gunGroup.add(mag);
-
-  const flash = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.18, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffe478 })
+  // === MP-50 SMG ===
+  const smg = new THREE.Group();
+  // Upper & lower receiver
+  addBox(smg, 0.14, 0.14, 0.56, darkMetal, 0, 0.07, -0.08);
+  addBox(smg, 0.125, 0.08, 0.44, gunSteel, 0, -0.02, -0.02);
+  // Perforated barrel shroud + barrel + muzzle brake
+  const shroud = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.068, 0.068, 0.36, 8),
+    polymer
   );
-  flash.position.set(0, 0.06, -0.92);
+  shroud.rotation.x = Math.PI / 2;
+  shroud.position.set(0, 0.055, -0.45);
+  smg.add(shroud);
+  const sBarrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.032, 0.26, 8),
+    chrome
+  );
+  sBarrel.rotation.x = Math.PI / 2;
+  sBarrel.position.set(0, 0.055, -0.68);
+  smg.add(sBarrel);
+  addBox(smg, 0.075, 0.075, 0.09, darkMetal, 0, 0.055, -0.8); // brake
+  // Curved magazine
+  addBox(smg, 0.075, 0.24, 0.095, darkMetal, 0, -0.14, -0.22, -0.18);
+  addBox(smg, 0.072, 0.18, 0.092, gunSteel, 0, -0.32, -0.265, -0.32);
+  // Red-dot optic on rail
+  addBox(smg, 0.07, 0.02, 0.28, gunSteel, 0, 0.15, -0.08); // rail
+  addBox(smg, 0.095, 0.085, 0.12, darkMetal, 0, 0.2, -0.04); // housing
+  addBox(smg, 0.022, 0.022, 0.01, redDot, 0, 0.2, 0.025); // dot
+  // Front iron ring & charging handle
+  addBox(smg, 0.025, 0.085, 0.03, darkMetal, 0, 0.14, -0.58);
+  addBox(smg, 0.09, 0.03, 0.03, chrome, -0.09, 0.1, -0.42);
+  // Grip & folding stock struts
+  addBox(smg, 0.105, 0.24, 0.13, polymer, 0, -0.15, 0.12, 0.24);
+  addBox(smg, 0.025, 0.025, 0.34, gunSteel, -0.05, 0.07, 0.35);
+  addBox(smg, 0.025, 0.025, 0.34, gunSteel, 0.05, 0.07, 0.35);
+  // Hands
+  addBox(smg, 0.15, 0.14, 0.19, glove, 0.02, -0.14, 0.14, 0.22);
+  addBox(smg, 0.17, 0.14, 0.36, sleeve, 0.08, -0.25, 0.37, 0.3, -0.12);
+  addBox(smg, 0.15, 0.13, 0.2, glove, -0.03, -0.04, -0.4, 0.05, 0.12);
+  addBox(smg, 0.16, 0.14, 0.48, sleeve, -0.24, -0.21, -0.12, 0.25, 0.58);
+  smg.visible = false;
+  gunGroup.add(smg);
+
+  // === M870 SHOTGUN ===
+  const shotgun = new THREE.Group();
+  // Receiver + ejection port
+  addBox(shotgun, 0.16, 0.175, 0.48, darkMetal, 0, 0.06, -0.06);
+  addBox(shotgun, 0.02, 0.065, 0.18, chrome, 0.082, 0.085, -0.06); // bolt
+  // Long barrel + underbarrel mag tube + barrel clamp
+  const sgBarrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.045, 0.045, 0.96, 8),
+    gunSteel
+  );
+  sgBarrel.rotation.x = Math.PI / 2;
+  sgBarrel.position.set(0, 0.11, -0.76);
+  shotgun.add(sgBarrel);
+  const sgTube = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.038, 0.038, 0.86, 8),
+    darkMetal
+  );
+  sgTube.rotation.x = Math.PI / 2;
+  sgTube.position.set(0, 0.015, -0.71);
+  shotgun.add(sgTube);
+  addBox(shotgun, 0.095, 0.16, 0.04, darkMetal, 0, 0.065, -0.96); // clamp
+  addBox(shotgun, 0.025, 0.03, 0.025, brass, 0, 0.16, -1.2); // brass bead
+  // Animated ribbed pump forend
+  const pumpGroup = new THREE.Group();
+  addBox(pumpGroup, 0.135, 0.115, 0.34, wood, 0, -0.005, -0.56);
+  for (let i = 0; i < 5; i++) {
+    addBox(pumpGroup, 0.145, 0.125, 0.022, woodDark, 0, -0.005, -0.44 - i * 0.06);
+  }
+  // Support hand moves with pump!
+  addBox(pumpGroup, 0.155, 0.135, 0.2, glove, -0.01, -0.065, -0.56, 0.05, 0.15);
+  addBox(pumpGroup, 0.165, 0.14, 0.56, sleeve, -0.24, -0.22, -0.22, 0.26, 0.54);
+  shotgun.add(pumpGroup);
+  // Wood stock & trigger guard
+  addBox(shotgun, 0.13, 0.16, 0.42, wood, 0, -0.05, 0.34, -0.26);
+  addBox(shotgun, 0.12, 0.2, 0.12, darkMetal, 0, -0.1, 0.52, -0.26); // buttpad
+  addBox(shotgun, 0.04, 0.02, 0.15, darkMetal, 0, -0.06, 0.06);
+  // Firing hand
+  addBox(shotgun, 0.16, 0.15, 0.2, glove, 0.02, -0.12, 0.18, 0.18);
+  addBox(shotgun, 0.17, 0.14, 0.36, sleeve, 0.08, -0.23, 0.41, 0.3, -0.12);
+  shotgun.visible = false;
+  gunGroup.add(shotgun);
+
+  // Star-shaped muzzle flash
+  const flash = new THREE.Group();
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xffe478 });
+  const flashCoreMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const f1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), flashMat);
+  const f2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), flashCoreMat);
+  f1.scale.set(1.2, 1.2, 1.8);
+  flash.add(f1, f2);
+  flash.position.set(0, 0.09, -0.62);
   flash.visible = false;
   gunGroup.add(flash);
 
-  const flashLight = new THREE.PointLight(0xffcb66, 0, 18);
-  flashLight.position.set(0.2, 0.1, -1.2);
+  const flashLight = new THREE.PointLight(0xffbe55, 0, 26);
+  flashLight.position.set(0.1, 0.12, -1.0);
   gunGroup.add(flashLight);
 
   function setAppearance(weaponId) {
+    pistol.visible = weaponId === 'pistol';
+    smg.visible = weaponId === 'smg';
+    shotgun.visible = weaponId === 'shotgun';
     if (weaponId === 'pistol') {
-      body.scale.set(0.95, 0.9, 0.85);
-      barrel.scale.set(0.9, 0.9, 0.65);
-      barrel.position.z = -0.35;
-      body.material = metal;
-      mag.visible = false;
-      flash.position.z = -0.68;
+      flash.position.set(0, 0.09, -0.62);
+      flash.scale.setScalar(0.95);
     } else if (weaponId === 'smg') {
-      body.scale.set(1.0, 1.05, 1.15);
-      barrel.scale.set(0.95, 0.95, 1.05);
-      barrel.position.z = -0.55;
-      body.material = dark;
-      mag.visible = true;
-      flash.position.z = -0.98;
+      flash.position.set(0, 0.06, -0.92);
+      flash.scale.setScalar(1.05);
     } else {
-      body.scale.set(1.15, 1.1, 1.3);
-      barrel.scale.set(1.25, 1.25, 1.45);
-      barrel.position.z = -0.7;
-      body.material = wood;
-      mag.visible = false;
-      flash.position.z = -1.25;
+      flash.position.set(0, 0.11, -1.36);
+      flash.scale.setScalar(1.55);
     }
   }
 
-  return { root, gunGroup, flash, flashLight, setAppearance };
+  function updateAnimations(state, bobPhase, dt) {
+    // Slide kickback for pistol
+    if (state.slideKick > 0) state.slideKick = Math.max(0, state.slideKick - dt * 6.5);
+    pSlide.position.z = state.slideKick * 0.14;
+
+    // Pump action for shotgun
+    if (state.pumpPhase > 0) {
+      state.pumpPhase = Math.max(0, state.pumpPhase - dt * 2.6);
+      const wave = Math.sin(state.pumpPhase * Math.PI);
+      pumpGroup.position.z = wave * 0.19;
+    } else {
+      pumpGroup.position.z = 0;
+    }
+
+    // Recoil + bob + reload dip
+    state.recoil = Math.max(0, state.recoil - dt * 6.5);
+    const swayX = Math.cos(bobPhase * 0.5) * 0.022;
+    const swayY = Math.abs(Math.sin(bobPhase * 0.5)) * 0.022;
+    const reloadDip = state.reloading ? -0.26 : 0;
+    const reloadRoll = state.reloading ? -0.35 : 0;
+
+    gunGroup.position.set(
+      0.46 + swayX,
+      -0.4 - swayY + reloadDip,
+      -0.78 + state.recoil * 0.18
+    );
+    gunGroup.rotation.set(
+      state.recoil * 0.24 + (state.reloading ? -0.45 : 0),
+      reloadRoll * 0.35,
+      reloadRoll * 0.28
+    );
+  }
+
+  return { root, gunGroup, flash, flashLight, setAppearance, updateAnimations };
 }
 
 export function getShopItems(state) {
@@ -152,7 +294,7 @@ export function getShopItems(state) {
     {
       id: 'smg',
       label: state.owned.smg ? 'MP-50 SMG (OWNED)' : 'MP-50 SMG',
-      desc: 'Fast auto rifle · 30 mag',
+      desc: 'Fast auto rifle · red-dot · 30 mag',
       cost: 180,
       owned: state.owned.smg,
       buy: () => {
@@ -164,7 +306,7 @@ export function getShopItems(state) {
     {
       id: 'shotgun',
       label: state.owned.shotgun ? 'M870 SHOTGUN (OWNED)' : 'M870 SHOTGUN',
-      desc: '6 pellets · close-range wreck',
+      desc: '6 pellets · pump-action wreck',
       cost: 280,
       owned: state.owned.shotgun,
       buy: () => {

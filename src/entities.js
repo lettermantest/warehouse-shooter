@@ -3,61 +3,61 @@ import * as THREE from 'three';
 export const ENEMY_TYPES = {
   shambler: {
     name: 'Shambler',
-    hp: 38,
-    speed: 9.5,
+    hp: 40,
+    speed: 9.8,
     damage: 10,
-    radius: 1.3,
-    height: 5.8,
+    radius: 1.35,
+    height: 5.9,
     cash: 15,
-    attackRange: 4.0,
+    attackRange: 4.2,
     attackCd: 1.0,
-    color: 0x5c7a58,
-    accent: 0x2b3629,
+    color: 0x5c7f57,
+    accent: 0x263325,
     eye: 0xffd23f,
     ranged: false,
   },
   runner: {
     name: 'Runner',
-    hp: 24,
-    speed: 17.5,
+    hp: 26,
+    speed: 18.0,
     damage: 8,
-    radius: 1.1,
-    height: 4.6,
+    radius: 1.15,
+    height: 4.8,
     cash: 22,
-    attackRange: 3.6,
-    attackCd: 0.75,
-    color: 0xc25b30,
-    accent: 0x3b1f16,
-    eye: 0xff4020,
+    attackRange: 3.8,
+    attackCd: 0.72,
+    color: 0xc95a2a,
+    accent: 0x3b1d12,
+    eye: 0xff3b1f,
     ranged: false,
   },
   gunner: {
     name: 'Gunner',
-    hp: 55,
-    speed: 7.5,
+    hp: 58,
+    speed: 7.8,
     damage: 9,
     radius: 1.4,
     height: 6.1,
-    cash: 32,
-    attackRange: 42,
-    attackCd: 1.75,
-    color: 0x455a75,
-    accent: 0x1d2530,
-    eye: 0x45e8ff,
+    cash: 34,
+    attackRange: 48,
+    attackCd: 1.85,
+    color: 0x3e5b7d,
+    accent: 0x1a2533,
+    eye: 0x45f0ff,
     ranged: true,
   },
   loader: {
     name: 'Loader',
-    hp: 155,
-    speed: 5.4,
+    hp: 165,
+    speed: 5.6,
     damage: 20,
-    radius: 2.0,
-    height: 7.6,
-    cash: 65,
-    attackRange: 5.2,
-    attackCd: 1.4,
-    color: 0x8f6b24,
-    accent: 0x2b2416,
+    radius: 2.05,
+    height: 7.8,
+    cash: 68,
+    attackRange: 5.4,
+    attackCd: 1.45,
+    color: 0xa3771f,
+    accent: 0x2b2214,
     eye: 0xff2b2b,
     ranged: false,
   },
@@ -65,9 +65,7 @@ export const ENEMY_TYPES = {
 
 export function pickEnemyType(wave) {
   const r = Math.random();
-  if (wave === 1) {
-    return r < 0.72 ? 'shambler' : 'runner';
-  }
+  if (wave === 1) return r < 0.72 ? 'shambler' : 'runner';
   if (wave === 2) {
     if (r < 0.45) return 'shambler';
     if (r < 0.72) return 'runner';
@@ -84,78 +82,155 @@ export function pickEnemyType(wave) {
 }
 
 const geoCache = {
-  body: new THREE.BoxGeometry(2.1, 2.8, 1.3),
-  head: new THREE.BoxGeometry(1.3, 1.3, 1.3),
-  leg: new THREE.BoxGeometry(0.75, 2.0, 0.85),
-  arm: new THREE.BoxGeometry(0.65, 2.2, 0.7),
-  eye: new THREE.BoxGeometry(0.28, 0.22, 0.15),
-  gun: new THREE.BoxGeometry(0.35, 0.4, 1.6),
+  torso: new THREE.BoxGeometry(2.1, 2.5, 1.3),
+  pelvis: new THREE.BoxGeometry(1.8, 0.7, 1.1),
+  head: new THREE.BoxGeometry(1.3, 1.25, 1.25),
+  upperLimb: new THREE.BoxGeometry(0.68, 1.25, 0.7),
+  lowerLimb: new THREE.BoxGeometry(0.58, 1.25, 0.62),
+  eye: new THREE.BoxGeometry(0.28, 0.2, 0.15),
+  gun: new THREE.BoxGeometry(0.32, 0.38, 1.65),
   pickupBox: new THREE.BoxGeometry(1.3, 1.3, 1.3),
-  pickupCash: new THREE.BoxGeometry(1.1, 0.55, 0.7),
-  particle: new THREE.BoxGeometry(0.36, 0.36, 0.36),
+  pickupCash: new THREE.BoxGeometry(1.15, 0.55, 0.72),
+  particle: new THREE.BoxGeometry(0.34, 0.34, 0.34),
+  hpBg: new THREE.PlaneGeometry(2.6, 0.32),
+  hpFill: new THREE.PlaneGeometry(2.44, 0.18),
 };
 
 export function createEnemyMesh(type) {
   const cfg = ENEMY_TYPES[type];
   const group = new THREE.Group();
-  const scale = type === 'loader' ? 1.35 : type === 'runner' ? 0.86 : 1.0;
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+
+  const scale = type === 'loader' ? 1.34 : type === 'runner' ? 0.88 : 1.0;
 
   const matBody = new THREE.MeshLambertMaterial({ color: cfg.color });
   const matAccent = new THREE.MeshLambertMaterial({ color: cfg.accent });
   const matEye = new THREE.MeshBasicMaterial({ color: cfg.eye });
 
-  const body = new THREE.Mesh(geoCache.body, matBody);
-  body.position.y = 3.2;
-  group.add(body);
+  // Pelvis -> Torso (articulated waist)
+  const pelvis = new THREE.Mesh(geoCache.pelvis, matAccent);
+  pelvis.position.y = 2.15;
+  bodyPivot.add(pelvis);
 
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.y = 2.45;
+  bodyPivot.add(torsoPivot);
+
+  const torso = new THREE.Mesh(geoCache.torso, matBody);
+  torso.position.y = 1.25;
+  torsoPivot.add(torso);
+
+  // Head pivot
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 2.55, 0);
+  torsoPivot.add(headPivot);
   const head = new THREE.Mesh(geoCache.head, matBody);
-  head.position.y = 5.15;
-  group.add(head);
+  head.position.y = 0.65;
+  headPivot.add(head);
 
-  const eyeL = new THREE.Mesh(geoCache.eye, matEye);
-  eyeL.position.set(-0.28, 5.2, 0.65);
-  group.add(eyeL);
-  const eyeR = new THREE.Mesh(geoCache.eye, matEye);
-  eyeR.position.set(0.28, 5.2, 0.65);
-  group.add(eyeR);
+  if (type === 'gunner') {
+    // Glowing tactical visor strip
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.28, 0.2), matEye);
+    visor.position.set(0, 0.72, 0.62);
+    headPivot.add(visor);
+  } else {
+    const eyeL = new THREE.Mesh(geoCache.eye, matEye);
+    eyeL.position.set(-0.28, 0.68, 0.62);
+    headPivot.add(eyeL);
+    const eyeR = new THREE.Mesh(geoCache.eye, matEye);
+    eyeR.position.set(0.28, 0.68, 0.62);
+    headPivot.add(eyeR);
+  }
 
-  const legL = new THREE.Mesh(geoCache.leg, matAccent);
-  legL.position.set(-0.55, 1.0, 0);
-  group.add(legL);
-  const legR = new THREE.Mesh(geoCache.leg, matAccent);
-  legR.position.set(0.55, 1.0, 0);
-  group.add(legR);
+  // Articulated legs (hip -> knee)
+  function makeLeg(x) {
+    const hip = new THREE.Group();
+    hip.position.set(x, 2.0, 0);
+    const upper = new THREE.Mesh(geoCache.upperLimb, matAccent);
+    upper.position.y = -0.55;
+    hip.add(upper);
+    const knee = new THREE.Group();
+    knee.position.set(0, -1.05, 0);
+    const lower = new THREE.Mesh(geoCache.lowerLimb, matBody);
+    lower.position.y = -0.45;
+    knee.add(lower);
+    hip.add(knee);
+    bodyPivot.add(hip);
+    return { hip, knee };
+  }
 
-  const armL = new THREE.Mesh(geoCache.arm, matAccent);
-  armL.position.set(-1.35, 3.2, 0);
-  group.add(armL);
-  const armR = new THREE.Mesh(geoCache.arm, matAccent);
-  armR.position.set(1.35, 3.2, 0);
-  group.add(armR);
+  // Articulated arms (shoulder -> elbow)
+  function makeArm(x) {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(x, 2.15, 0);
+    const upper = new THREE.Mesh(geoCache.upperLimb, matAccent);
+    upper.position.y = -0.48;
+    shoulder.add(upper);
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -1.0, 0);
+    const lower = new THREE.Mesh(geoCache.lowerLimb, matBody);
+    lower.position.y = -0.48;
+    elbow.add(lower);
+    shoulder.add(elbow);
+    torsoPivot.add(shoulder);
+    return { shoulder, elbow };
+  }
+
+  const legL = makeLeg(-0.56);
+  const legR = makeLeg(0.56);
+  const armL = makeArm(-1.35);
+  const armR = makeArm(1.35);
 
   if (cfg.ranged) {
-    const gun = new THREE.Mesh(geoCache.gun, new THREE.MeshLambertMaterial({ color: 0x1a1d20 }));
-    gun.position.set(1.35, 3.0, 0.9);
-    group.add(gun);
+    const gun = new THREE.Mesh(geoCache.gun, new THREE.MeshLambertMaterial({ color: 0x16191c }));
+    gun.position.set(0, -0.75, 0.72);
+    armR.elbow.add(gun);
   }
   if (type === 'loader') {
-    // Yellow shoulder guard for heavy silhouette
     const guard = new THREE.Mesh(
-      new THREE.BoxGeometry(3.4, 0.6, 1.6),
-      new THREE.MeshLambertMaterial({ color: 0xd9a11e })
+      new THREE.BoxGeometry(3.45, 0.65, 1.55),
+      new THREE.MeshLambertMaterial({ color: 0xe3a81e })
     );
-    guard.position.set(0, 4.7, 0);
-    group.add(guard);
+    guard.position.set(0, 2.25, 0);
+    torsoPivot.add(guard);
+    const cage = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.3, 0.35),
+      new THREE.MeshLambertMaterial({ color: 0x222222 })
+    );
+    cage.position.set(0, 0.95, 0.62);
+    headPivot.add(cage);
   }
 
-  group.scale.setScalar(scale);
+  // Mini floating HP bar (shown when damaged)
+  const hpGroup = new THREE.Group();
+  hpGroup.position.set(0, 6.7, 0);
+  const hpBg = new THREE.Mesh(
+    geoCache.hpBg,
+    new THREE.MeshBasicMaterial({ color: 0x1a0c0c, side: THREE.DoubleSide })
+  );
+  const hpFill = new THREE.Mesh(
+    geoCache.hpFill,
+    new THREE.MeshBasicMaterial({ color: 0xff3b3b, side: THREE.DoubleSide })
+  );
+  hpFill.position.z = 0.02;
+  hpGroup.add(hpBg, hpFill);
+  hpGroup.visible = false;
+  group.add(hpGroup);
+
+  bodyPivot.scale.setScalar(scale);
 
   return {
     group,
-    parts: { body, head, legL, legR, armL, armR },
+    bodyPivot,
+    parts: { torsoPivot, headPivot, legL, legR, armL, armR },
+    hpGroup,
+    hpFill,
     mats: [matBody, matAccent],
+    matEye,
     baseColor: cfg.color,
     baseAccent: cfg.accent,
+    baseEye: cfg.eye,
   };
 }
 
@@ -163,6 +238,7 @@ export class EntityManager {
   constructor(scene) {
     this.scene = scene;
     this.enemies = [];
+    this.corpses = [];
     this.pickups = [];
     this.particles = [];
     this.tracers = [];
@@ -171,10 +247,12 @@ export class EntityManager {
 
   clear() {
     for (const e of this.enemies) this.scene.remove(e.group);
+    for (const c of this.corpses) this.scene.remove(c.group);
     for (const p of this.pickups) this.scene.remove(p.mesh);
     for (const pt of this.particles) this.scene.remove(pt.mesh);
     for (const t of this.tracers) this.scene.remove(t.line);
     this.enemies = [];
+    this.corpses = [];
     this.pickups = [];
     this.particles = [];
     this.tracers = [];
@@ -184,7 +262,7 @@ export class EntityManager {
   rebuildHitMeshes() {
     this.hitMeshes = [];
     for (const e of this.enemies) {
-      e.group.traverse((obj) => {
+      e.bodyPivot.traverse((obj) => {
         if (obj.isMesh) {
           obj.userData.enemy = e;
           this.hitMeshes.push(obj);
@@ -206,10 +284,15 @@ export class EntityManager {
     const enemy = {
       type,
       group: built.group,
+      bodyPivot: built.bodyPivot,
       parts: built.parts,
+      hpGroup: built.hpGroup,
+      hpFill: built.hpFill,
       mats: built.mats,
+      matEye: built.matEye,
       baseColor: built.baseColor,
       baseAccent: built.baseAccent,
+      baseEye: built.baseEye,
       pos: built.group.position,
       hp: Math.round(cfg.hp * hpScale),
       maxHp: Math.round(cfg.hp * hpScale),
@@ -219,12 +302,12 @@ export class EntityManager {
       cash: Math.round(cfg.cash * (1 + (wave - 1) * 0.08)),
       attackRange: cfg.attackRange,
       attackCd: cfg.attackCd,
-      cooldown: 0.6 + Math.random() * 0.6,
+      cooldown: 0.7 + Math.random() * 0.6,
       ranged: cfg.ranged,
       flashTimer: 0,
+      attackAnim: 0,
       phase: Math.random() * Math.PI * 2,
       strafeDir: Math.random() > 0.5 ? 1 : -1,
-      telegraphTimer: 0,
       vx: 0,
       vz: 0,
     };
@@ -236,41 +319,61 @@ export class EntityManager {
 
   damageEnemy(enemy, amount, hitPos, knockDir) {
     enemy.hp -= amount;
-    enemy.flashTimer = 0.09;
+    enemy.flashTimer = 0.085;
     enemy.mats[0].color.setHex(0xffffff);
     enemy.mats[1].color.setHex(0xffffff);
+
+    // Show mini HP bar
+    enemy.hpGroup.visible = true;
+    const pct = Math.max(0, enemy.hp / enemy.maxHp);
+    enemy.hpFill.scale.x = pct;
+    enemy.hpFill.position.x = -(1 - pct) * 1.22;
+
     if (knockDir) {
-      enemy.vx += knockDir.x * 11;
-      enemy.vz += knockDir.z * 11;
+      enemy.vx += knockDir.x * 12;
+      enemy.vz += knockDir.z * 12;
     }
-    if (hitPos) this.spawnParticles(hitPos, 0xc92626, 6, 9);
+    if (hitPos) this.spawnParticles(hitPos, 0xd42222, 7, 10);
     if (enemy.hp <= 0) {
-      this.killEnemy(enemy);
+      this.killEnemy(enemy, knockDir);
       return true;
     }
     return false;
   }
 
-  killEnemy(enemy) {
+  killEnemy(enemy, knockDir) {
     const idx = this.enemies.indexOf(enemy);
     if (idx === -1) return;
+    enemy.hpGroup.visible = false;
+    enemy.mats[0].color.setHex(enemy.baseColor);
+    enemy.mats[1].color.setHex(enemy.baseAccent);
+
     this.spawnParticles(
       new THREE.Vector3(enemy.pos.x, 3.0, enemy.pos.z),
       enemy.baseColor,
-      12,
-      14
+      10,
+      13
     );
     this.spawnParticles(
       new THREE.Vector3(enemy.pos.x, 3.0, enemy.pos.z),
-      0xaa1d1d,
+      0xaa1a1a,
       8,
       11
     );
-    this.scene.remove(enemy.group);
+
+    // Fall-over ragdoll corpse animation
+    this.corpses.push({
+      group: enemy.group,
+      bodyPivot: enemy.bodyPivot,
+      life: 1.6,
+      fallAngle: 0,
+      dirX: knockDir ? knockDir.x * 4 : 0,
+      dirZ: knockDir ? knockDir.z * 4 : 0,
+    });
+
     this.enemies.splice(idx, 1);
     this.rebuildHitMeshes();
 
-    // Drops: always cash, sometimes medkit or ammo
     this.spawnPickup('cash', enemy.pos.x, enemy.pos.z, enemy.cash);
     const r = Math.random();
     if (r < 0.14) this.spawnPickup('med', enemy.pos.x + 1.2, enemy.pos.z, 25);
@@ -298,22 +401,42 @@ export class EntityManager {
       this.particles.push({
         mesh: m,
         vx: (Math.random() - 0.5) * speed,
-        vy: Math.random() * speed * 0.7 + 2.5,
+        vy: Math.random() * speed * 0.7 + 2.8,
         vz: (Math.random() - 0.5) * speed,
-        life: 0.25 + Math.random() * 0.28,
+        life: 0.25 + Math.random() * 0.3,
       });
     }
   }
 
   spawnTracer(start, end, color = 0xffe49c) {
     const geo = new THREE.BufferGeometry().setFromPoints([start.clone(), end.clone()]);
-    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 });
+    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92 });
     const line = new THREE.Line(geo, mat);
     this.scene.add(line);
-    this.tracers.push({ line, life: 0.065 });
+    this.tracers.push({ line, life: 0.07 });
+  }
+
+  updateCorpses(dt) {
+    for (let i = this.corpses.length - 1; i >= 0; i--) {
+      const c = this.corpses[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        this.scene.remove(c.group);
+        this.corpses.splice(i, 1);
+        continue;
+      }
+      c.fallAngle = Math.min(Math.PI / 2, c.fallAngle + dt * 5.2);
+      c.bodyPivot.rotation.x = -c.fallAngle;
+      c.group.position.x += c.dirX * dt * Math.max(0, c.life - 0.8);
+      c.group.position.z += c.dirZ * dt * Math.max(0, c.life - 0.8);
+      if (c.life < 0.5) {
+        c.group.position.y -= dt * 3.5;
+      }
+    }
   }
 
   updateParticlesAndTracers(dt) {
+    this.updateCorpses(dt);
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;
@@ -326,7 +449,7 @@ export class EntityManager {
       pt.mesh.position.x += pt.vx * dt;
       pt.mesh.position.y = Math.max(0.2, pt.mesh.position.y + pt.vy * dt);
       pt.mesh.position.z += pt.vz * dt;
-      pt.mesh.scale.setScalar(Math.max(0.2, pt.life * 2.2));
+      pt.mesh.scale.setScalar(Math.max(0.2, pt.life * 2.1));
     }
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const tr = this.tracers[i];
@@ -337,7 +460,7 @@ export class EntityManager {
         tr.line.material.dispose();
         this.tracers.splice(i, 1);
       } else {
-        tr.line.material.opacity = tr.life / 0.065;
+        tr.line.material.opacity = tr.life / 0.07;
       }
     }
   }
