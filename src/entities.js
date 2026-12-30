@@ -281,8 +281,8 @@ export class EntityManager {
   spawnBloodDecal(x, z, scale = 3.2, wallSide = 0, wallY = 3.5) {
     const m = new THREE.Mesh(geoCache.bloodDecal, this.bloodMat);
     if (wallSide !== 0) {
-      // Splatter stuck on left (-1) or right (+1) warehouse wall
-      m.position.set(wallSide * 23.85, wallY, z);
+      // Splatter stuck on left (-1) or right (+1) outer warehouse wall (width 96 ft)
+      m.position.set(wallSide * 47.82, wallY, z);
       m.rotation.y = wallSide > 0 ? -Math.PI / 2 : Math.PI / 2;
       m.rotation.z = Math.random() * Math.PI * 2;
       m.scale.set(scale, scale, 1);
@@ -408,8 +408,8 @@ export class EntityManager {
       const sz = hitPos.z + (knockDir ? knockDir.z * (2 + Math.random() * 4) : 0);
       this.spawnBloodDecal(sx, sz, 2.0 + Math.random() * 2.2);
       // Splatter nearby wall if hit near edges
-      if (hitPos.x > 16) this.spawnBloodDecal(23.8, hitPos.z + (Math.random() - 0.5) * 4, 3.0 + Math.random() * 2.0, 1, 2.5 + Math.random() * 5);
-      else if (hitPos.x < -16) this.spawnBloodDecal(-23.8, hitPos.z + (Math.random() - 0.5) * 4, 3.0 + Math.random() * 2.0, -1, 2.5 + Math.random() * 5);
+      if (hitPos.x > 36) this.spawnBloodDecal(47.8, hitPos.z + (Math.random() - 0.5) * 4, 3.6 + Math.random() * 2.4, 1, 2.5 + Math.random() * 6);
+      else if (hitPos.x < -36) this.spawnBloodDecal(-47.8, hitPos.z + (Math.random() - 0.5) * 4, 3.6 + Math.random() * 2.4, -1, 2.5 + Math.random() * 6);
     }
     if (enemy.hp <= 0) {
       this.killEnemy(enemy, knockDir);
@@ -438,8 +438,8 @@ export class EntityManager {
       const dist = 2.5 + Math.random() * 6.5;
       const bx = enemy.pos.x + Math.cos(ang) * dist;
       const bz = enemy.pos.z + Math.sin(ang) * dist;
-      if (bx > 22) this.spawnBloodDecal(23.8, bz, 3.6 + Math.random() * 2.5, 1, 2 + Math.random() * 6);
-      else if (bx < -22) this.spawnBloodDecal(-23.8, bz, 3.6 + Math.random() * 2.5, -1, 2 + Math.random() * 6);
+      if (bx > 44) this.spawnBloodDecal(47.8, bz, 4.2 + Math.random() * 2.8, 1, 2 + Math.random() * 7);
+      else if (bx < -44) this.spawnBloodDecal(-47.8, bz, 4.2 + Math.random() * 2.8, -1, 2 + Math.random() * 7);
       else this.spawnBloodDecal(bx, bz, 2.2 + Math.random() * 2.8);
     }
 

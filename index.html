@@ -10,9 +10,9 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #0b0d0e;
-      color: #d7e6cf;
-      font-family: "Courier New", Consolas, monospace;
+      background: #1d3545;
+      color: #f4fbff;
+      font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
     }
     #game {
       position: fixed;
@@ -53,11 +53,14 @@
     }
     .hud-box {
       position: absolute;
-      background: rgba(10, 14, 12, 0.72);
-      border: 2px solid #45594b;
-      padding: 8px 12px;
-      text-shadow: 2px 2px 0 #000;
-      letter-spacing: 1px;
+      background: rgba(14, 34, 48, 0.78);
+      border: 2px solid rgba(94, 240, 255, 0.65);
+      border-radius: 12px;
+      padding: 10px 16px;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+      letter-spacing: 0.8px;
+      font-weight: 700;
     }
     #hud-top-left { top: 14px; left: 14px; font-size: 14px; line-height: 1.5; }
     #hud-top-right { top: 14px; right: 14px; font-size: 14px; line-height: 1.5; text-align: right; }
@@ -158,46 +161,48 @@
     }
     .panel {
       width: min(560px, 92vw);
-      background: #141a17;
-      border: 3px solid #5d7863;
-      box-shadow: 8px 8px 0 #000;
-      padding: 26px;
+      background: linear-gradient(160deg, #163b4f 0%, #102938 100%);
+      border: 3px solid #48f5c8;
+      border-radius: 18px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+      padding: 28px;
       text-align: center;
     }
     .panel h1 {
-      font-size: 36px;
-      color: #ffd966;
-      letter-spacing: 4px;
-      text-shadow: 3px 3px 0 #000;
+      font-size: 40px;
+      color: #ffd22e;
+      letter-spacing: 3px;
+      text-shadow: 0 4px 0 #b8620c;
       margin-bottom: 10px;
     }
     .panel h2 {
-      font-size: 26px;
-      color: #4dff8c;
-      letter-spacing: 3px;
+      font-size: 28px;
+      color: #48ffaa;
+      letter-spacing: 2px;
       margin-bottom: 10px;
     }
     .sub {
-      color: #a9bca3;
+      color: #bce4f2;
       font-size: 14px;
       line-height: 1.6;
       margin-bottom: 18px;
     }
     .btn {
       display: inline-block;
-      background: #2b4a33;
-      color: #e6ffe9;
-      border: 2px solid #54ff8f;
-      padding: 10px 24px;
+      background: linear-gradient(180deg, #29e694 0%, #12b574 100%);
+      color: #062116;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 28px;
       font-family: inherit;
       font-size: 16px;
-      font-weight: bold;
-      letter-spacing: 2px;
+      font-weight: 900;
+      letter-spacing: 1.5px;
       cursor: pointer;
-      box-shadow: 4px 4px 0 #000;
+      box-shadow: 0 5px 0 #0a6b44;
     }
-    .btn:hover { background: #3b6647; }
-    .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #000; }
+    .btn:hover { filter: brightness(1.08); }
+    .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #0a6b44; }
     .controls {
       margin-top: 16px;
       font-size: 12px;

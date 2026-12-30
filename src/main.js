@@ -91,17 +91,17 @@ const postMat = new THREE.ShaderMaterial({
       float b = texture2D(tDiffuse, uv - ca).b;
       vec3 col = vec3(r, g, b);
 
-      // Vibrant contrast & saturation boost
+      // Vibrant playful contrast & saturation boost
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(luma), col, 1.24);
-      col = pow(max(col, 0.0), vec3(0.92));
+      col = mix(vec3(luma), col, 1.38);
+      col = pow(max(col, 0.0), vec3(0.9));
 
-      // Gentle lens edge darkening
-      float vig = smoothstep(1.05, 0.35, edge * 1.45);
-      col *= mix(0.72, 1.0, vig);
+      // Very light lens edge darkening
+      float vig = smoothstep(1.12, 0.42, edge * 1.35);
+      col *= mix(0.84, 1.0, vig);
 
       // Hurt crimson pulse
-      col = mix(col, vec3(0.9, 0.05, 0.05), uHurt * 0.48);
+      col = mix(col, vec3(0.92, 0.06, 0.06), uHurt * 0.48);
 
       gl_FragColor = vec4(col, 1.0);
     }
@@ -111,10 +111,10 @@ const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
 postScene.add(postQuad);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x28343d);
-scene.fog = new THREE.FogExp2(0x2c3842, 0.0046);
+scene.background = new THREE.Color(0x3a6f8c);
+scene.fog = new THREE.FogExp2(0x46809e, 0.0026);
 
-const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.12, 290);
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.12, 420);
 scene.add(camera);
 
 window.addEventListener('resize', () => {
@@ -126,27 +126,27 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
-// Bright vibrant warehouse lighting
-const hemi = new THREE.HemisphereLight(0xf2fbff, 0x736352, 1.55);
+// Bright, sunny, playful warehouse lighting
+const hemi = new THREE.HemisphereLight(0xf7fdff, 0x7a967a, 1.85);
 scene.add(hemi);
-const amb = new THREE.AmbientLight(0x52616b, 0.78);
+const amb = new THREE.AmbientLight(0x6c8799, 0.85);
 scene.add(amb);
 
-// Floating dust motes around the player for depth & atmosphere
-const dustCount = 260;
+// Floating glowing pollen/spore motes for depth & playful atmosphere
+const dustCount = 320;
 const dustGeo = new THREE.BufferGeometry();
 const dustPos = new Float32Array(dustCount * 3);
 for (let i = 0; i < dustCount; i++) {
-  dustPos[i * 3] = (Math.random() - 0.5) * 44;
-  dustPos[i * 3 + 1] = Math.random() * 19 + 1;
-  dustPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+  dustPos[i * 3] = (Math.random() - 0.5) * 90;
+  dustPos[i * 3 + 1] = Math.random() * 42 + 1;
+  dustPos[i * 3 + 2] = (Math.random() - 0.5) * 140;
 }
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
 const dustMat = new THREE.PointsMaterial({
-  color: 0xd5ebd8,
-  size: 0.28,
+  color: 0xd9ff8c,
+  size: 0.42,
   transparent: true,
-  opacity: 0.45,
+  opacity: 0.6,
 });
 const dust = new THREE.Points(dustGeo, dustMat);
 scene.add(dust);
@@ -259,8 +259,8 @@ function resetGame() {
   entities.clear();
   world.reset();
 
-  entities.spawnEnemy('shambler', -6, -42, 1);
-  entities.spawnEnemy('shambler', 7, -58, 1);
+  entities.spawnEnemy('shambler', -12, -74, 1);
+  entities.spawnEnemy('shambler', 14, -92, 1);
 
   updateCamera(0);
   updateHUD();
@@ -590,12 +590,36 @@ function spawnWaveEnemy() {
   const maxActive = Math.min(26, 6 + wave * 2);
   if (entities.enemies.length >= maxActive) return;
 
-  const ahead = Math.random() < 0.85;
-  const dist = ahead ? 55 + Math.random() * 65 : 28 + Math.random() * 20;
-  const z = ahead ? player.pos.z - dist : Math.min(world.getRearWallZ() - 4, player.pos.z + dist);
-  const x = (Math.random() - 0.5) * (HALF_WIDTH * 1.65);
+  const MIN_DIST_FROM_PLAYER = 56;
   const type = pickEnemyType(wave);
-  entities.spawnEnemy(type, x, z, wave);
+
+  for (let attempt = 0; attempt < 16; attempt++) {
+    // Always spawn downrange ahead of the player so nothing pops on top of you
+    const distAhead = 68 + Math.random() * 95;
+    const z = player.pos.z - distAhead;
+    const x = (Math.random() - 0.5) * (HALF_WIDTH * 1.72);
+
+    const dPlayer = Math.hypot(x - player.pos.x, z - player.pos.z);
+    if (dPlayer < MIN_DIST_FROM_PLAYER) continue;
+    if (world.isBlocked(x, z, 3.0)) continue;
+
+    // Keep clear of shop safe counters
+    const sp = world.getNearestShop({ x, z });
+    if (sp && sp.dist < 18) continue;
+
+    // Avoid overlapping existing enemies
+    let crowded = false;
+    for (const e of entities.enemies) {
+      if (Math.hypot(x - e.pos.x, z - e.pos.z) < 6.5) {
+        crowded = true;
+        break;
+      }
+    }
+    if (crowded) continue;
+
+    entities.spawnEnemy(type, x, z, wave);
+    return;
+  }
 }
 
 function updateEnemies(dt, time) {
@@ -801,11 +825,11 @@ function updateLights(time) {
 }
 
 function updateDust(dt) {
-  dust.position.z = player.pos.z - 22;
+  dust.position.z = player.pos.z - 35;
   const pos = dust.geometry.attributes.position.array;
   for (let i = 0; i < dustCount; i++) {
-    pos[i * 3 + 1] -= dt * 0.35;
-    if (pos[i * 3 + 1] < 0.8) pos[i * 3 + 1] = 19.5;
+    pos[i * 3 + 1] -= dt * 0.45;
+    if (pos[i * 3 + 1] < 0.8) pos[i * 3 + 1] = 43;
   }
   dust.geometry.attributes.position.needsUpdate = true;
 }
@@ -835,6 +859,7 @@ function loop(now) {
   lastTime = now;
 
   updateLights(time);
+  world.updateOrganicAnimations(time);
   updateDust(dt);
 
   if (mode === 'playing') {
@@ -949,8 +974,8 @@ function loop(now) {
     const t = now * 0.0004;
     camera.fov = BASE_FOV;
     camera.updateProjectionMatrix();
-    camera.position.set(Math.sin(t) * 6, 7.5, 4);
-    camera.lookAt(Math.sin(t * 0.7) * 3, 6, -70);
+    camera.position.set(Math.sin(t) * 14, 15, 6);
+    camera.lookAt(Math.sin(t * 0.7) * 8, 12, -110);
   }
 
   // Render scene to low-res target, then run fisheye + PS2 dither shader pass
