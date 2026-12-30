@@ -89,11 +89,15 @@ const geoCache = {
   lowerLimb: new THREE.BoxGeometry(0.58, 1.25, 0.62),
   eye: new THREE.BoxGeometry(0.28, 0.2, 0.15),
   gun: new THREE.BoxGeometry(0.32, 0.38, 1.65),
-  pickupBox: new THREE.BoxGeometry(1.3, 1.3, 1.3),
-  pickupCash: new THREE.BoxGeometry(1.15, 0.55, 0.72),
+  coin: new THREE.CylinderGeometry(0.72, 0.72, 0.18, 16),
+  coinRim: new THREE.TorusGeometry(0.72, 0.09, 6, 16),
+  medBox: new THREE.BoxGeometry(1.35, 1.0, 1.1),
+  ammoBox: new THREE.BoxGeometry(1.5, 0.95, 0.95),
   particle: new THREE.BoxGeometry(0.34, 0.34, 0.34),
   gib: new THREE.BoxGeometry(0.62, 0.42, 0.55),
   bloodDecal: new THREE.PlaneGeometry(1, 1),
+  auraRing: new THREE.RingGeometry(1.45, 2.25, 24),
+  auraInner: new THREE.CircleGeometry(1.45, 20),
   hpBg: new THREE.PlaneGeometry(2.6, 0.32),
   hpFill: new THREE.PlaneGeometry(2.44, 0.18),
 };
@@ -184,29 +188,176 @@ export function createEnemyMesh(type) {
   const armL = makeArm(-1.35);
   const armR = makeArm(1.35);
 
-  if (cfg.ranged) {
+  // === COOL OUTFITS + DISTINCT AURAS ===
+  const auraColors = {
+    shambler: 0x4dff6e,
+    runner: 0xff621f,
+    gunner: 0x26e8ff,
+    loader: 0xff2ec7,
+  };
+  const auraColor = auraColors[type] || 0x4dff6e;
+
+  if (type === 'shambler') {
+    // Warehouse hi-vis vest + hard hat + headlamp + tool belt
+    const vest = new THREE.Mesh(
+      new THREE.BoxGeometry(2.26, 1.85, 1.44),
+      new THREE.MeshLambertMaterial({ color: 0x9bff29 })
+    );
+    vest.position.set(0, 1.3, 0);
+    torsoPivot.add(vest);
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(2.3, 0.22, 1.48),
+      new THREE.MeshBasicMaterial({ color: 0xeaffd6 })
+    );
+    stripe.position.set(0, 0.95, 0);
+    torsoPivot.add(stripe);
+    const belt = new THREE.Mesh(
+      new THREE.BoxGeometry(2.0, 0.34, 1.24),
+      new THREE.MeshLambertMaterial({ color: 0x4a2f18 })
+    );
+    belt.position.set(0, 0.25, 0);
+    torsoPivot.add(belt);
+    const hat = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.76, 0.92, 0.55, 8),
+      new THREE.MeshLambertMaterial({ color: 0xffd21f })
+    );
+    hat.position.set(0, 1.35, 0);
+    headPivot.add(hat);
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.24, 0.18),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    lamp.position.set(0, 1.25, 0.78);
+    headPivot.add(lamp);
+  } else if (type === 'runner') {
+    // Neon-orange track jacket + hood + spiky shoulder pads + glowing sneakers
+    const jacket = new THREE.Mesh(
+      new THREE.BoxGeometry(2.22, 2.0, 1.42),
+      new THREE.MeshLambertMaterial({ color: 0xff4c1a })
+    );
+    jacket.position.set(0, 1.35, 0);
+    torsoPivot.add(jacket);
+    const zip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 2.02, 1.48),
+      new THREE.MeshBasicMaterial({ color: 0xffe042 })
+    );
+    zip.position.set(0, 1.35, 0);
+    torsoPivot.add(zip);
+    const hood = new THREE.Mesh(
+      new THREE.BoxGeometry(1.52, 1.35, 1.48),
+      new THREE.MeshLambertMaterial({ color: 0x261229 })
+    );
+    hood.position.set(0, 0.72, -0.14);
+    headPivot.add(hood);
+    for (const sx of [-1.25, 1.25]) {
+      const pad = new THREE.Mesh(
+        new THREE.ConeGeometry(0.48, 0.9, 5),
+        new THREE.MeshLambertMaterial({ color: 0xffd21f })
+      );
+      pad.position.set(sx, 2.38, 0);
+      pad.rotation.z = sx > 0 ? -0.5 : 0.5;
+      torsoPivot.add(pad);
+    }
+    const shoeMat = new THREE.MeshBasicMaterial({ color: 0xffea29 });
+    const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.34, 0.98), shoeMat);
+    shoeL.position.set(0, -1.0, 0.22);
+    legL.knee.add(shoeL);
+    const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.34, 0.98), shoeMat);
+    shoeR.position.set(0, -1.0, 0.22);
+    legR.knee.add(shoeR);
+  } else if (type === 'gunner') {
+    // Cobalt riot armor + glowing backpack + ammo bandolier + helmet
+    const chest = new THREE.Mesh(
+      new THREE.BoxGeometry(2.38, 2.05, 1.56),
+      new THREE.MeshLambertMaterial({ color: 0x1e4c8a })
+    );
+    chest.position.set(0, 1.35, 0);
+    torsoPivot.add(chest);
+    const bandolier = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 2.6, 1.62),
+      new THREE.MeshLambertMaterial({ color: 0xe6a817 })
+    );
+    bandolier.position.set(0, 1.35, 0);
+    bandolier.rotation.z = 0.52;
+    torsoPivot.add(bandolier);
+    const pack = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 1.75, 0.85),
+      new THREE.MeshLambertMaterial({ color: 0x182638 })
+    );
+    pack.position.set(0, 1.45, -1.0);
+    torsoPivot.add(pack);
+    const packGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 0.32, 0.16),
+      new THREE.MeshBasicMaterial({ color: 0x38f2ff })
+    );
+    packGlow.position.set(0, 1.85, -1.44);
+    torsoPivot.add(packGlow);
+    const helm = new THREE.Mesh(
+      new THREE.BoxGeometry(1.52, 0.95, 1.5),
+      new THREE.MeshLambertMaterial({ color: 0x162b4a })
+    );
+    helm.position.set(0, 1.0, 0);
+    headPivot.add(helm);
     const gun = new THREE.Mesh(geoCache.gun, new THREE.MeshLambertMaterial({ color: 0x16191c }));
     gun.position.set(0, -0.75, 0.72);
     armR.elbow.add(gun);
-  }
-  if (type === 'loader') {
-    const guard = new THREE.Mesh(
-      new THREE.BoxGeometry(3.45, 0.65, 1.55),
-      new THREE.MeshLambertMaterial({ color: 0xe3a81e })
+  } else if (type === 'loader') {
+    // Heavy industrial exo-suit + hazard pauldrons + glowing chest reactor + face cage
+    const exo = new THREE.Mesh(
+      new THREE.BoxGeometry(2.55, 2.3, 1.72),
+      new THREE.MeshLambertMaterial({ color: 0x2b2133 })
     );
-    guard.position.set(0, 2.25, 0);
+    exo.position.set(0, 1.3, 0);
+    torsoPivot.add(exo);
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.55, 0.22, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff2ec7 })
+    );
+    core.rotation.x = Math.PI / 2;
+    core.position.set(0, 1.4, 0.88);
+    torsoPivot.add(core);
+    const guard = new THREE.Mesh(
+      new THREE.BoxGeometry(3.65, 0.75, 1.72),
+      new THREE.MeshLambertMaterial({ color: 0xffc81a })
+    );
+    guard.position.set(0, 2.32, 0);
     torsoPivot.add(guard);
     const cage = new THREE.Mesh(
-      new THREE.BoxGeometry(1.5, 0.3, 0.35),
-      new THREE.MeshLambertMaterial({ color: 0x222222 })
+      new THREE.BoxGeometry(1.55, 0.34, 0.4),
+      new THREE.MeshLambertMaterial({ color: 0x201a24 })
     );
-    cage.position.set(0, 0.95, 0.62);
+    cage.position.set(0, 0.98, 0.65);
     headPivot.add(cage);
   }
 
+  // Glowing pulsing ground aura ring
+  const auraGroup = new THREE.Group();
+  auraGroup.position.set(0, 0.08, 0);
+  const auraMat = new THREE.MeshBasicMaterial({
+    color: auraColor,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const auraInnerMat = new THREE.MeshBasicMaterial({
+    color: auraColor,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const auraOuter = new THREE.Mesh(geoCache.auraRing, auraMat);
+  auraOuter.rotation.x = -Math.PI / 2;
+  const auraInner = new THREE.Mesh(geoCache.auraInner, auraInnerMat);
+  auraInner.rotation.x = -Math.PI / 2;
+  auraGroup.add(auraOuter, auraInner);
+  auraGroup.scale.setScalar(type === 'loader' ? 1.45 : type === 'runner' ? 0.9 : 1.05);
+  group.add(auraGroup);
+
   // Mini floating HP bar (shown when damaged)
   const hpGroup = new THREE.Group();
-  hpGroup.position.set(0, 6.7, 0);
+  hpGroup.position.set(0, type === 'loader' ? 9.2 : 7.2, 0);
   const hpBg = new THREE.Mesh(
     geoCache.hpBg,
     new THREE.MeshBasicMaterial({ color: 0x1a0c0c, side: THREE.DoubleSide })
@@ -226,6 +377,8 @@ export function createEnemyMesh(type) {
     group,
     bodyPivot,
     parts: { torsoPivot, headPivot, legL, legR, armL, armR },
+    auraGroup,
+    auraBaseScale: type === 'loader' ? 1.45 : type === 'runner' ? 0.9 : 1.05,
     hpGroup,
     hpFill,
     mats: [matBody, matAccent],
@@ -353,6 +506,8 @@ export class EntityManager {
       group: built.group,
       bodyPivot: built.bodyPivot,
       parts: built.parts,
+      auraGroup: built.auraGroup,
+      auraBaseScale: built.auraBaseScale,
       hpGroup: built.hpGroup,
       hpFill: built.hpFill,
       mats: built.mats,
@@ -422,6 +577,7 @@ export class EntityManager {
     const idx = this.enemies.indexOf(enemy);
     if (idx === -1) return;
     enemy.hpGroup.visible = false;
+    enemy.auraGroup.visible = false;
     enemy.mats[0].color.setHex(enemy.baseColor);
     enemy.mats[1].color.setHex(enemy.baseAccent);
 
@@ -463,13 +619,49 @@ export class EntityManager {
   }
 
   spawnPickup(kind, x, z, value) {
-    const color = kind === 'cash' ? 0x4dff88 : kind === 'med' ? 0xff4c5c : 0xffcc33;
-    const mat = new THREE.MeshBasicMaterial({ color });
-    const mesh = new THREE.Mesh(
-      kind === 'cash' ? geoCache.pickupCash : geoCache.pickupBox,
-      mat
-    );
-    mesh.position.set(x, 1.3, z);
+    let mesh;
+    if (kind === 'cash') {
+      // Shiny spinning gold coin!
+      const g = new THREE.Group();
+      const coinMat = new THREE.MeshStandardMaterial({
+        color: 0xffd226,
+        emissive: 0x805a00,
+        metalness: 0.78,
+        roughness: 0.22,
+      });
+      const rimMat = new THREE.MeshBasicMaterial({ color: 0xfff08a });
+      const disc = new THREE.Mesh(geoCache.coin, coinMat);
+      disc.rotation.x = Math.PI / 2;
+      const rim = new THREE.Mesh(geoCache.coinRim, rimMat);
+      g.add(disc, rim);
+      mesh = g;
+    } else if (kind === 'med') {
+      // Crisp white medkit with red cross
+      const g = new THREE.Group();
+      const box = new THREE.Mesh(
+        geoCache.medBox,
+        new THREE.MeshLambertMaterial({ color: 0xf7fbff })
+      );
+      const red = new THREE.MeshBasicMaterial({ color: 0xff2942 });
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.18, 1.14), red);
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 1.14), red);
+      g.add(box, c1, c2);
+      mesh = g;
+    } else {
+      // Green military ammo tin with yellow band
+      const g = new THREE.Group();
+      const box = new THREE.Mesh(
+        geoCache.ammoBox,
+        new THREE.MeshLambertMaterial({ color: 0x267347 })
+      );
+      const band = new THREE.Mesh(
+        new THREE.BoxGeometry(1.54, 0.24, 0.99),
+        new THREE.MeshBasicMaterial({ color: 0xffd226 })
+      );
+      g.add(box, band);
+      mesh = g;
+    }
+    mesh.position.set(x, 1.45, z);
     this.scene.add(mesh);
     this.pickups.push({ kind, value, mesh, age: 0 });
   }

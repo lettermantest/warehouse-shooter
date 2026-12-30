@@ -48,6 +48,7 @@ export function createWeaponState() {
     active: 'pistol',
     mag: { pistol: 12, smg: 30, shotgun: 6 },
     reserve: { pistol: 96, smg: 120, shotgun: 24 },
+    gunTiers: { pistol: 1, smg: 1, shotgun: 1 },
     upgrades: {
       damage: 0,
       fireRate: 0,
@@ -62,16 +63,22 @@ export function createWeaponState() {
     slideKick: 0,
     pumpPhase: 0,
     muzzleTimer: 0,
+    aiming: false,
+    adsBlend: 0,
   };
 }
 
 export function getEffectiveWeapon(state, id = state.active) {
   const base = WEAPON_DEFS[id];
+  const tier = (state.gunTiers && state.gunTiers[id]) || 1;
+  const tierBonus = tier - 1;
   return {
     ...base,
-    damage: Math.round(base.damage * (1 + state.upgrades.damage * 0.2)),
-    fireRate: Math.max(0.042, base.fireRate * Math.pow(0.9, state.upgrades.fireRate)),
-    magSize: base.magSize + Math.round(base.magSize * 0.2 * state.upgrades.mag),
+    tier,
+    damage: Math.round(base.damage * (1 + state.upgrades.damage * 0.2 + tierBonus * 0.35)),
+    fireRate: Math.max(0.04, base.fireRate * Math.pow(0.9, state.upgrades.fireRate + tierBonus * 0.8)),
+    magSize: base.magSize + Math.round(base.magSize * (0.2 * state.upgrades.mag + 0.25 * tierBonus)),
+    spread: base.spread * (state.aiming && id === state.active ? 0.32 : 1.0),
   };
 }
 
@@ -252,7 +259,18 @@ export function buildViewmodel() {
     }
   }
 
+  const tierColors = [0x565e66, 0xffc824, 0x26e8ff, 0xff3bd4];
+  function applyTierSkin(tier) {
+    const c = tierColors[Math.min(tierColors.length - 1, Math.max(0, tier - 1))];
+    slideMat.color.setHex(c);
+  }
+
   function updateAnimations(state, bobPhase, dt) {
+    // Smooth ADS transition (Right-Click hold)
+    const targetAds = state.aiming && !state.reloading ? 1 : 0;
+    state.adsBlend += (targetAds - state.adsBlend) * Math.min(1, dt * 14);
+    const a = state.adsBlend;
+
     // Slide kickback for pistol
     if (state.slideKick > 0) state.slideKick = Math.max(0, state.slideKick - dt * 6.5);
     pSlide.position.z = state.slideKick * 0.14;
@@ -268,29 +286,44 @@ export function buildViewmodel() {
 
     // Recoil + bob + reload dip
     state.recoil = Math.max(0, state.recoil - dt * 6.5);
-    const swayX = Math.cos(bobPhase * 0.5) * 0.022;
-    const swayY = Math.abs(Math.sin(bobPhase * 0.5)) * 0.022;
+    const swayAmt = 1 - a * 0.85;
+    const swayX = Math.cos(bobPhase * 0.5) * 0.022 * swayAmt;
+    const swayY = Math.abs(Math.sin(bobPhase * 0.5)) * 0.022 * swayAmt;
     const reloadDip = state.reloading ? -0.26 : 0;
     const reloadRoll = state.reloading ? -0.35 : 0;
 
+    // Calibrated ADS alignment per gun so sights sit center screen
+    const adsY = state.active === 'smg' ? -0.20 : state.active === 'shotgun' ? -0.175 : -0.16;
+    const adsZ = state.active === 'shotgun' ? -0.68 : -0.58;
+
+    const hipX = 0.46 + swayX;
+    const hipY = -0.4 - swayY + reloadDip;
+    const hipZ = -0.78;
+
     gunGroup.position.set(
-      0.46 + swayX,
-      -0.4 - swayY + reloadDip,
-      -0.78 + state.recoil * 0.18
+      hipX + (0 - hipX) * a,
+      hipY + (adsY - hipY) * a,
+      hipZ + (adsZ - hipZ) * a + state.recoil * (0.18 - a * 0.06)
     );
     gunGroup.rotation.set(
-      state.recoil * 0.24 + (state.reloading ? -0.45 : 0),
+      state.recoil * (0.24 - a * 0.12) + (state.reloading ? -0.45 : 0),
       reloadRoll * 0.35,
       reloadRoll * 0.28
     );
+
+    applyTierSkin((state.gunTiers && state.gunTiers[state.active]) || 1);
   }
 
   return { root, gunGroup, flash, flashLight, setAppearance, updateAnimations };
 }
 
-export function getShopItems(state) {
+export function getShopItems(state, kills = 0) {
   const u = state.upgrades;
-  return [
+  const gt = state.gunTiers || { pistol: 1, smg: 1, shotgun: 1 };
+  const tierKills = (tier) => (tier === 1 ? 5 : tier === 2 ? 15 : 28 + (tier - 3) * 18);
+  const tierCost = (base, tier) => Math.round(base * Math.pow(1.65, tier - 1));
+
+  const items = [
     {
       id: 'smg',
       label: state.owned.smg ? 'MP-50 SMG (OWNED)' : 'MP-50 SMG',
@@ -315,6 +348,31 @@ export function getShopItems(state) {
         state.active = 'shotgun';
       },
     },
+  ];
+
+  // Per-gun evolution upgrades (unlocks with kills + coins!)
+  for (const id of ['pistol', 'smg', 'shotgun']) {
+    if (!state.owned[id]) continue;
+    const t = gt[id] || 1;
+    const reqKills = tierKills(t);
+    const locked = kills < reqKills;
+    items.push({
+      id: `evo-${id}`,
+      label: `UPGRADE ${WEAPON_DEFS[id].name.split(' ')[1]} → LV.${t + 1}`,
+      desc: locked
+        ? `Need ${reqKills} kills (you: ${kills}) · +35% dmg + new skin`
+        : `+35% dmg · faster fire · bigger mag · new skin`,
+      cost: tierCost(id === 'pistol' ? 120 : 165, t),
+      owned: false,
+      locked,
+      buy: () => {
+        state.gunTiers[id] = t + 1;
+        state.mag[id] = getEffectiveWeapon(state, id).magSize;
+      },
+    });
+  }
+
+  items.push(
     {
       id: 'ammo',
       label: 'AMMO CRATE',
@@ -387,6 +445,7 @@ export function getShopItems(state) {
       buy: () => {
         u.speed += 1;
       },
-    },
-  ];
+    }
+  );
+  return items;
 }

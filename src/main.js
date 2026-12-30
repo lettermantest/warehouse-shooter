@@ -315,16 +315,20 @@ function renderShop() {
   ui.shopHp.textContent = `${player.hp}/${player.maxHp}`;
   ui.shopGrid.innerHTML = '';
 
-  const items = getShopItems(weapon);
+  const items = getShopItems(weapon, player.kills);
   for (const item of items) {
     const canAfford = player.cash >= item.cost;
-    const disabled = item.owned || !canAfford || (item.kind === 'heal' && player.hp >= player.maxHp);
+    const disabled =
+      item.owned ||
+      item.locked ||
+      !canAfford ||
+      (item.kind === 'heal' && player.hp >= player.maxHp);
     const el = document.createElement('div');
     el.className = 'shop-item' + (disabled ? ' disabled' : '');
     el.innerHTML = `
       <div class="shop-item-top">
         <span>${item.label}</span>
-        <span class="shop-cost">${item.owned ? 'OWNED' : `$${item.cost}`}</span>
+        <span class="shop-cost">${item.owned ? 'OWNED' : item.locked ? 'LOCKED' : `$${item.cost}`}</span>
       </div>
       <div class="shop-desc">${item.desc}</div>
     `;
@@ -376,15 +380,22 @@ document.addEventListener('mousemove', (e) => {
   player.pitch = Math.max(-1.25, Math.min(1.25, player.pitch - e.movementY * sens));
 });
 
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+
 document.addEventListener('mousedown', (e) => {
-  if (mode !== 'playing' || e.button !== 0) return;
+  if (mode !== 'playing') return;
   sfx.unlock();
-  mouseDown = true;
-  tryFire();
+  if (e.button === 0) {
+    mouseDown = true;
+    tryFire();
+  } else if (e.button === 2) {
+    weapon.aiming = true;
+  }
 });
 
 document.addEventListener('mouseup', (e) => {
   if (e.button === 0) mouseDown = false;
+  if (e.button === 2) weapon.aiming = false;
 });
 
 document.addEventListener('keydown', (e) => {
@@ -526,25 +537,39 @@ function tryFire() {
 }
 
 function resolveCollisions(pos, radius) {
-  const cols = world.getCollidersNear(pos.z, 20);
-  pos.x = Math.max(-HALF_WIDTH + radius + 0.5, Math.min(HALF_WIDTH - radius - 0.5, pos.x));
+  const cols = world.getCollidersNear(pos.z, 35);
   const rearZ = world.getRearWallZ();
-  if (pos.z > rearZ - radius - 0.5) pos.z = rearZ - radius - 0.5;
 
-  for (const c of cols) {
-    const nx = Math.max(c.minX, Math.min(pos.x, c.maxX));
-    const nz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
-    const dx = pos.x - nx;
-    const dz = pos.z - nz;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < radius * radius) {
-      const d = Math.sqrt(d2);
-      if (d > 0.0001) {
-        const push = radius - d;
-        pos.x += (dx / d) * push;
-        pos.z += (dz / d) * push;
-      } else {
-        pos.x += radius;
+  // 3 iterative passes so sliding between adjacent boxes never clips through
+  for (let pass = 0; pass < 3; pass++) {
+    // Solid outer walls
+    pos.x = Math.max(-HALF_WIDTH + radius + 0.5, Math.min(HALF_WIDTH - radius - 0.5, pos.x));
+    if (pos.z > rearZ - radius - 0.5) pos.z = rearZ - radius - 0.5;
+
+    for (const c of cols) {
+      const nx = Math.max(c.minX, Math.min(pos.x, c.maxX));
+      const nz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+      const dx = pos.x - nx;
+      const dz = pos.z - nz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < radius * radius) {
+        if (d2 > 0.00001) {
+          const d = Math.sqrt(d2);
+          const push = radius - d;
+          pos.x += (dx / d) * push;
+          pos.z += (dz / d) * push;
+        } else {
+          // Inside box center: push out along nearest edge (MTV)
+          const left = Math.abs(pos.x - c.minX);
+          const right = Math.abs(c.maxX - pos.x);
+          const front = Math.abs(pos.z - c.minZ);
+          const back = Math.abs(c.maxZ - pos.z);
+          const m = Math.min(left, right, front, back);
+          if (m === left) pos.x = c.minX - radius;
+          else if (m === right) pos.x = c.maxX + radius;
+          else if (m === front) pos.z = c.minZ - radius;
+          else pos.z = c.maxZ + radius;
+        }
       }
     }
   }
@@ -570,8 +595,8 @@ function damagePlayer(amount) {
 }
 
 function updateCamera(dt, sprint = false) {
-  const targetFov = sprint ? SPRINT_FOV : BASE_FOV;
-  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
+  const targetFov = weapon.aiming && !weapon.reloading ? 62 : sprint ? SPRINT_FOV : BASE_FOV;
+  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 11);
   camera.updateProjectionMatrix();
 
   player.shake = Math.max(0, player.shake - dt * 2.8);
@@ -649,8 +674,13 @@ function updateEnemies(dt, time) {
     const dirZ = toPz / dist;
 
     e.group.rotation.y = Math.atan2(dirX, dirZ);
-    // Keep floating HP bar facing player
+    // Keep floating HP bar facing player & pulse glowing aura ring
     if (e.hpGroup.visible) e.hpGroup.rotation.y = 0;
+    if (e.auraGroup) {
+      const pulse = 1 + Math.sin(time * 4.5 + e.phase) * 0.1;
+      e.auraGroup.scale.setScalar(e.auraBaseScale * pulse);
+      e.auraGroup.rotation.y += dt * 1.4;
+    }
 
     let moveX = 0;
     let moveZ = 0;
@@ -845,10 +875,11 @@ function updateHUD() {
   ui.hp.textContent = player.hp;
   ui.hpMax.textContent = player.maxHp;
   ui.hpBar.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
-  ui.weaponName.textContent = def.name;
+  ui.weaponName.textContent = def.tier > 1 ? `${def.name} LV.${def.tier}` : def.name;
   ui.ammo.textContent = `${weapon.mag[weapon.active]} / ${weapon.reserve[weapon.active]}`;
-  ui.reload.textContent = weapon.reloading ? 'RELOADING...' : '';
+  ui.reload.textContent = weapon.reloading ? 'RELOADING...' : weapon.aiming ? 'ADS' : '';
   ui.shopPrompt.style.display = nearShop && mode === 'playing' ? 'block' : 'none';
+  document.getElementById('crosshair').style.opacity = weapon.aiming && !weapon.reloading ? '0.28' : '1';
 }
 
 let lastTime = performance.now();

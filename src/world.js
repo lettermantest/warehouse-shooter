@@ -234,7 +234,7 @@ export class WarehouseWorld {
     return best;
   }
 
-  getCollidersNear(z, radius = 40) {
+  getCollidersNear(z, radius = 45) {
     const out = [];
     for (const bay of this.bays.values()) {
       if (bay.zCenter > z + radius + BAY_DEPTH || bay.zCenter < z - radius - BAY_DEPTH) continue;
