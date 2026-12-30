@@ -76,7 +76,8 @@ const postMat = new THREE.ShaderMaterial({
     vec2 fisheye(vec2 uv, float k) {
       vec2 p = uv * 2.0 - 1.0;
       float r2 = dot(p, p);
-      p *= (1.0 - k * 0.22) * (1.0 + k * r2);
+      // Zoom enough that corners stay 100% filled edge-to-edge with zero border bars
+      p *= (1.0 - k * 0.56) * (1.0 + k * r2);
       return p * 0.5 + 0.5;
     }
 
@@ -398,7 +399,10 @@ function setMode(next) {
 
 function lockPointer() {
   if (canvas.requestPointerLock) {
-    try { canvas.requestPointerLock(); } catch { /* ignore */ }
+    try {
+      const res = canvas.requestPointerLock();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch { /* ignore */ }
   }
 }
 
