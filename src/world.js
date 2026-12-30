@@ -27,6 +27,7 @@ export class WarehouseWorld {
   constructor(scene, textures) {
     this.scene = scene;
     this.tex = textures;
+    this.models = {};
     this.chunks = new Map(); // "cx,cz" -> chunk
     this.seed = 1337;
     this.shopPositions = [];
@@ -80,6 +81,14 @@ export class WarehouseWorld {
       jumpRim: new THREE.MeshLambertMaterial({ color: 0xffd21f }),
       beam: new THREE.MeshLambertMaterial({ color: 0xffc629 }),
       catwalk: new THREE.MeshLambertMaterial({ color: 0x2a86b5 }),
+      aoMat: new THREE.MeshBasicMaterial({
+        map: textures.aoShadow,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
       lampOn: new THREE.MeshBasicMaterial({ color: 0xffffff }),
       vine: new THREE.MeshLambertMaterial({ color: 0x2ce862 }),
       vineDark: new THREE.MeshLambertMaterial({ color: 0x1aa84c }),
@@ -164,6 +173,18 @@ export class WarehouseWorld {
     };
   }
 
+  setModels(models) {
+    this.models = models || {};
+  }
+
+  _addAO(group, x, z, size) {
+    const ao = new THREE.Mesh(this.geos.decal, this.mats.aoMat);
+    ao.rotation.x = -Math.PI / 2;
+    ao.position.set(x, 0.02, z);
+    ao.scale.set(size, size, 1);
+    group.add(ao);
+  }
+
   reset(seed = Math.floor(Math.random() * 99999)) {
     for (const ch of this.chunks.values()) this.scene.remove(ch.group);
     this.chunks.clear();
@@ -218,8 +239,17 @@ export class WarehouseWorld {
 
   updateOrganicAnimations(time) {
     for (const ch of this.chunks.values()) {
-      // Detailed squirming worms with glowing rings
+      // Detailed squirming worms (real Blender GLB or procedural fallback)
       for (const w of ch.worms) {
+        if (w.glb) {
+          const travel = Math.sin(time * w.speed + w.phase) * w.range;
+          const dirX = Math.cos(w.angle);
+          const dirZ = Math.sin(w.angle);
+          w.glb.position.set(w.cx + dirX * travel, 0.05, w.cz + dirZ * travel);
+          w.glb.rotation.y = Math.atan2(dirX, dirZ) + Math.sin(time * 4.5 + w.phase) * 0.22;
+          w.glb.scale.y = w.baseScale * (1 + Math.sin(time * 6.0 + w.phase) * 0.08);
+          continue;
+        }
         const travel = Math.sin(time * w.speed + w.phase) * w.range;
         const dirX = Math.cos(w.angle);
         const dirZ = Math.sin(w.angle);
@@ -250,6 +280,11 @@ export class WarehouseWorld {
       }
       // Friendly waving merchant NPCs
       for (const m of ch.merchants) {
+        if (m.glb) {
+          m.glb.position.y = Math.sin(time * 2.2) * 0.08;
+          m.glb.rotation.y = Math.sin(time * 1.1) * 0.16;
+          continue;
+        }
         m.armR.rotation.z = 2.35 + Math.sin(time * 4.5) * 0.38;
         m.head.rotation.y = Math.sin(time * 1.4) * 0.22;
       }
@@ -323,17 +358,25 @@ export class WarehouseWorld {
     const size = large ? 5.6 : 3.8;
     const m = new THREE.Mesh(large ? this.geos.crateLg : this.geos.crateSm, this.mats.crate);
     m.position.set(x, y + size / 2, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
     group.add(m);
     rayTargets.push(m);
-    if (y === 0) this._addBoxCollider(colliders, x, z, size / 2, size / 2);
+    if (y === 0) {
+      this._addBoxCollider(colliders, x, z, size / 2, size / 2);
+      this._addAO(group, x, z, size * 1.85);
+    }
   }
 
   _addBarrel(group, colliders, rayTargets, x, z) {
     const m = new THREE.Mesh(this.geos.barrel, this.mats.barrel);
     m.position.set(x, 1.8, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
     group.add(m);
     rayTargets.push(m);
     this._addBoxCollider(colliders, x, z, 1.3, 1.3);
+    this._addAO(group, x, z, 4.4);
   }
 
   _addRack(group, colliders, rayTargets, x, z, rand) {
@@ -409,6 +452,25 @@ export class WarehouseWorld {
   }
 
   _addWorm(worms, group, cx, cz, rand) {
+    if (this.models.worm) {
+      const glb = this.models.worm.clone(true);
+      const baseScale = 2.0 + rand() * 0.9;
+      glb.scale.setScalar(baseScale);
+      glb.position.set(cx, 0.05, cz);
+      group.add(glb);
+      this._addAO(group, cx, cz, 4.5);
+      worms.push({
+        glb,
+        baseScale,
+        cx,
+        cz,
+        angle: rand() * Math.PI * 2,
+        speed: 0.45 + rand() * 0.55,
+        range: 4 + rand() * 5,
+        phase: rand() * Math.PI * 2,
+      });
+      return;
+    }
     const bodyMat = this.mats.wormBody[Math.floor(rand() * this.mats.wormBody.length)];
     const segCount = 8;
     const segs = [];
@@ -593,11 +655,20 @@ export class WarehouseWorld {
         group.add(bottle);
       }
 
-      // Friendly Merchant NPC waving behind counter!
-      const merchant = createMerchantNPC();
-      merchant.group.position.set(sx, 0, sz - 3.6);
-      group.add(merchant.group);
-      merchants.push(merchant);
+      // Friendly Merchant NPC waving behind counter! (real Blender GLB if loaded)
+      if (this.models.merchant) {
+        const glb = this.models.merchant.clone(true);
+        glb.scale.setScalar(3.2);
+        glb.position.set(sx, 0, sz - 3.6);
+        group.add(glb);
+        this._addAO(group, sx, sz - 3.6, 5.8);
+        merchants.push({ glb });
+      } else {
+        const merchant = createMerchantNPC();
+        merchant.group.position.set(sx, 0, sz - 3.6);
+        group.add(merchant.group);
+        merchants.push(merchant);
+      }
 
       // High neon shop sign beacon
       const beacon = new THREE.Mesh(this.geos.shopSign, this.mats.shopSign);

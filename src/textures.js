@@ -318,6 +318,16 @@ export function createTextures() {
     }
   }, true);
 
+  const aoShadow = makeCanvas(128, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const g = ctx.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(8, 22, 34, 0.52)');
+    g.addColorStop(0.55, 'rgba(8, 22, 34, 0.22)');
+    g.addColorStop(1, 'rgba(8, 22, 34, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }, true);
+
   return {
     floor,
     wall,
@@ -332,5 +342,6 @@ export function createTextures() {
     blood,
     mold,
     slime,
+    aoShadow,
   };
 }

@@ -314,7 +314,17 @@ export function buildViewmodel() {
     applyTierSkin((state.gunTiers && state.gunTiers[state.active]) || 1);
   }
 
-  return { root, gunGroup, flash, flashLight, setAppearance, updateAnimations };
+  function setBlenderPistol(glb) {
+    if (!glb) return;
+    // Clear boxy placeholder pistol parts, keep the real Blender M92 mesh!
+    while (pistol.children.length > 0) pistol.remove(pistol.children[0]);
+    const model = glb.clone(true);
+    model.scale.setScalar(1.38);
+    model.position.set(0, -0.02, -0.14);
+    pistol.add(model);
+  }
+
+  return { root, gunGroup, flash, flashLight, setAppearance, updateAnimations, setBlenderPistol };
 }
 
 export function getShopItems(state, kills = 0) {

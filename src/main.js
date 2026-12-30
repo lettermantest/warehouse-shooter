@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createTextures } from './textures.js';
+import { loadBlenderModels } from './assets.js';
 import { SoundFX } from './audio.js';
 import { WarehouseWorld, CHUNK_SIZE } from './world.js';
 import { EntityManager, pickEnemyType } from './entities.js';
@@ -42,7 +44,13 @@ renderer.setPixelRatio(rtSize.dpr);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.48;
+renderer.toneMappingExposure = 1.32;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+// Real PBR IBL reflections for metals, glossy eyes, chrome barrels, gold, and worms
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
 const renderTarget = new THREE.WebGLRenderTarget(rtSize.w, rtSize.h, {
   minFilter: THREE.LinearFilter,
@@ -114,6 +122,7 @@ postScene.add(postQuad);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x6ad0ff); // bright sunny azure sky above skylights!
 scene.fog = new THREE.FogExp2(0x7ec9e8, 0.0022);
+scene.environment = envTex;
 
 const camera = new THREE.PerspectiveCamera(
   settings.fov,
@@ -128,14 +137,25 @@ const hemi = new THREE.HemisphereLight(0xffffff, 0x8cb89a, 1.9);
 scene.add(hemi);
 const amb = new THREE.AmbientLight(0xb2d8f0, 0.85);
 scene.add(amb);
-const sun = new THREE.DirectionalLight(0xfff6d1, 2.2);
+const sun = new THREE.DirectionalLight(0xfff6d1, 2.4);
 sun.position.set(45, 95, 35);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.near = 10;
+sun.shadow.camera.far = 240;
+const sc = 85;
+sun.shadow.camera.left = -sc;
+sun.shadow.camera.right = sc;
+sun.shadow.camera.top = sc;
+sun.shadow.camera.bottom = -sc;
+sun.shadow.bias = -0.0005;
 scene.add(sun);
 
 // === FORTNITE-STYLE 3D LOBBY SCENE ===
 const lobbyScene = new THREE.Scene();
 lobbyScene.background = new THREE.Color(0x3ba8e0);
 lobbyScene.fog = new THREE.FogExp2(0x4fc0f2, 0.014);
+lobbyScene.environment = envTex;
 const lobbyCam = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
 lobbyCam.position.set(0, 4.4, 12.2);
 lobbyCam.lookAt(0, 3.2, 0);
@@ -170,6 +190,8 @@ lobbyScene.add(pedBase, pedGlow, lobbyFloor);
 const lobbyPlayer = createPlayerModel();
 lobbyPlayer.root.rotation.y = 0.25;
 lobbyScene.add(lobbyPlayer.root);
+let lobbyHeroRoot = lobbyPlayer.root;
+let lobbyHeroIsGLB = false;
 
 // Floating pollen/sunlight motes in gameplay scene
 const dustCount = 300;
@@ -194,6 +216,24 @@ const entities = new EntityManager(scene, textures.blood);
 const viewmodel = buildViewmodel();
 camera.add(viewmodel.root);
 const raycaster = new THREE.Raycaster();
+
+loadBlenderModels().then((models) => {
+  world.setModels(models);
+  if (models.player) {
+    lobbyScene.remove(lobbyHeroRoot);
+    const hero = models.player.clone(true);
+    hero.scale.setScalar(2.65);
+    hero.position.set(0, 0, 0);
+    hero.rotation.y = 0.25;
+    lobbyScene.add(hero);
+    lobbyHeroRoot = hero;
+    lobbyHeroIsGLB = true;
+  }
+  if (models.pistol) {
+    viewmodel.setBlenderPistol(models.pistol);
+  }
+  world.reset(1337);
+});
 
 window.addEventListener('resize', () => {
   rtSize = getRenderSize();
@@ -996,8 +1036,9 @@ function loop(now) {
   lastTime = now;
 
   if (mode === 'title') {
-    lobbyPlayer.animate(time);
-    lobbyPlayer.root.rotation.y = 0.28 + Math.sin(time * 0.45) * 0.28;
+    if (!lobbyHeroIsGLB) lobbyPlayer.animate(time);
+    else lobbyHeroRoot.position.y = Math.sin(time * 2.2) * 0.08;
+    lobbyHeroRoot.rotation.y = 0.28 + Math.sin(time * 0.45) * 0.28;
     renderer.setRenderTarget(null);
     renderer.render(lobbyScene, lobbyCam);
     return;
